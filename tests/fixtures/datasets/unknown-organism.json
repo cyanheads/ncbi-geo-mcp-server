@@ -1,0 +1,12 @@
+{
+  "messages": [
+    {
+      "error": {
+        "gene_error_code": "INVALID_TAXON_GENE_ARGUMENT",
+        "reason": "The provided taxonomy token is unrecognized.",
+        "message": "The taxonomy name you specified, Notus organismus, is not a recognized NCBI Taxonomy name.",
+        "invalid_identifiers": ["Notus organismus"]
+      }
+    }
+  ]
+}

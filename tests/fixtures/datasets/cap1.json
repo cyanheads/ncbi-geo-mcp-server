@@ -1,0 +1,78 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "3576",
+        "symbol": "CXCL8",
+        "description": "C-X-C motif chemokine ligand 8",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["4"],
+        "ensembl_gene_ids": ["ENSG00000169429"],
+        "synonyms": [
+          "IL8",
+          "NAF",
+          "GCP1",
+          "LECT",
+          "LUCT",
+          "NAP1",
+          "GCP-1",
+          "LYNAP",
+          "MDNCF",
+          "MONAP",
+          "NAP-1",
+          "SCYB8"
+        ]
+      },
+      "query": ["IL8"]
+    },
+    {
+      "gene": {
+        "gene_id": "7187",
+        "symbol": "TRAF3",
+        "description": "TNF receptor associated factor 3",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["14"],
+        "ensembl_gene_ids": ["ENSG00000131323"],
+        "synonyms": ["LAP1", "CAP-1", "CRAF1", "IIAE5", "CD40bp", "RNF118", "IMD132A", "IMD132B"]
+      },
+      "query": ["9606"]
+    },
+    {
+      "gene": {
+        "gene_id": "10487",
+        "symbol": "CAP1",
+        "description": "cyclase associated actin cytoskeleton regulatory protein 1",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["1"],
+        "ensembl_gene_ids": ["ENSG00000131236"],
+        "synonyms": ["CAP", "CAP1-PEN"]
+      },
+      "query": ["CAP1"]
+    },
+    {
+      "gene": {
+        "gene_id": "5652",
+        "symbol": "PRSS8",
+        "description": "serine protease 8",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["16"],
+        "ensembl_gene_ids": ["ENSG00000052344"],
+        "synonyms": ["CAP1", "PROSTASIN"]
+      },
+      "query": ["CAP1"]
+    }
+  ],
+  "total_count": 4
+}

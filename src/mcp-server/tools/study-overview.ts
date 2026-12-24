@@ -1,0 +1,220 @@
+/**
+ * @fileoverview The parts of `ncbigeo_get_study` that follow the study's record, read side by side so that a host that fails costs only its own part.
+ * @module mcp-server/tools/study-overview
+ */
+
+import type { Context } from '@cyanheads/mcp-ts-core';
+import { accessionUrl, entrezUid, staticDirectory } from '@/services/ncbi/accession.js';
+import { optionalPart } from '@/services/ncbi/call-budget.js';
+import type {
+  EntrezSummary,
+  Gap,
+  MatrixHeader,
+  MatrixRef,
+  RemoteFile,
+  SampleSheet,
+  StudyRecord,
+} from '@/services/ncbi/types.js';
+import { getServices } from '@/services/services.js';
+import type { Notices } from './notices.js';
+import { totalFileTypes } from './shared-output.js';
+import {
+  isReadableTable,
+  libraryGroups,
+  type StandardMatrix,
+  singleCellEvidence,
+  standardMatrices,
+} from './study-data.js';
+import { gapInMatrices } from './study-matrices.js';
+import type { StudyOutput } from './study-output.js';
+
+/** Tables listed for a study; `ncbigeo_list_files` has the rest. */
+const TABLES_LISTED = 25;
+
+type FoundParts = Required<Pick<StudyOutput, 'study' | 'data'>> &
+  Pick<StudyOutput, 'samples' | 'truncated'>;
+
+/** What was read. A part is `undefined` when a gap says why it is missing. */
+interface Readings {
+  /** The raw archive's own row, and its members. Empty when the study has no archive. */
+  archive: RemoteFile[] | undefined;
+  countFiles: MatrixRef[];
+  files: RemoteFile[] | undefined;
+  headers: MatrixHeader[];
+  sheet: SampleSheet | undefined;
+  /** By Entrez UID. */
+  summaries: Map<string, EntrezSummary> | undefined;
+}
+
+/** Reads and shapes everything but the record, and adds what a reader should know first. */
+export async function describeStudy(
+  record: StudyRecord,
+  valueLimit: number,
+  gaps: Gap[],
+  notices: Notices,
+  ctx: Context,
+): Promise<FoundParts> {
+  const readings = await readParts(record, gaps, ctx);
+  const { archive = [], countFiles, files = [], headers, sheet, summaries } = readings;
+
+  const matrices = standardMatrices(record, countFiles, headers, sheet);
+  const tables = files.filter(isReadableTable);
+  const members = archive.filter(({ level, inArchive }) => level === 'sample' || inArchive);
+  const sampleFiles = members.filter(({ level }) => level === 'sample');
+  const submitted = [...files.filter(({ origin }) => origin === 'submitter'), ...members];
+  const hasGeo2r = summaries?.get(entrezUid(record.accession))?.geo2r;
+
+  const samples = sheet && {
+    count: sheet.samples.length,
+    twoChannel: sheet.twoChannel,
+    attributes: getServices().sheets.summarize(sheet, sheet.samples, valueLimit),
+    library: libraryGroups(sheet),
+  };
+
+  addNotices({ record, matrices, tables, sampleFiles, readings, gaps }, notices);
+  if (samples && samples.count > 1 && !samples.attributes.some(({ varies }) => varies)) {
+    notices.add(
+      'No attribute separates these samples. Compare titles and descriptions with ncbigeo_get_samples.',
+    );
+  }
+
+  return {
+    study: studyFields(record, summaries),
+    ...(samples && { samples }),
+    data: {
+      // What could not be listed is left out: an empty list or a zero would say that there is nothing.
+      ...((matrices.length > 0 || !gapInMatrices(gaps, undefined)) && {
+        standardMatrices: matrices,
+      }),
+      ...(readings.files && {
+        submitterTables: tables.slice(0, TABLES_LISTED),
+        submitterTablesTotal: tables.length,
+      }),
+      ...(readings.files && readings.archive && { filesByType: totalFileTypes(submitted) }),
+      ...(sampleFiles.length > 0 && { sampleFiles: countAndSize(sampleFiles) }),
+      singleCellEvidence: singleCellEvidence(record, sheet, submitted),
+      ...(hasGeo2r && {
+        geo2rUrl: `https://www.ncbi.nlm.nih.gov/geo/geo2r/?acc=${record.accession}`,
+      }),
+    },
+    truncated: samples?.attributes.some(({ valuesOmitted }) => valuesOmitted > 0) ?? false,
+  };
+}
+
+/** Files counted, with their sizes added up when every one is known. */
+function countAndSize(files: readonly RemoteFile[]): { count: number; totalBytes?: number } {
+  const sizes = files.flatMap(({ sizeBytes }) => sizeBytes ?? []);
+  return {
+    count: files.length,
+    ...(sizes.length === files.length && { totalBytes: sizes.reduce((sum, size) => sum + size) }),
+  };
+}
+
+async function readParts(
+  { accession, platforms }: StudyRecord,
+  gaps: Gap[],
+  ctx: Context,
+): Promise<Readings> {
+  const { entrez, listing } = getServices();
+  const folder = staticDirectory({ kind: 'GSE', id: accession }, 'suppl');
+  const [summaries, matrices, files, archive] = await Promise.all([
+    optionalPart('platform names and GEO2R link', gaps, ctx, (part) =>
+      entrez.summaries([accession, ...platforms].map(entrezUid), part),
+    ),
+    readMatrices(accession, gaps, ctx),
+    optionalPart(
+      "the study's own files",
+      gaps,
+      ctx,
+      async (part) => (await listing.directory(folder, part)) ?? [],
+    ),
+    optionalPart(
+      'files of single samples',
+      gaps,
+      ctx,
+      async (part) => (await listing.fileList(accession, part)) ?? [],
+    ),
+  ]);
+  return { ...matrices, summaries, files, archive };
+}
+
+async function readMatrices(
+  study: string,
+  gaps: Gap[],
+  ctx: Context,
+): Promise<Pick<Readings, 'countFiles' | 'headers' | 'sheet'>> {
+  const { matrices, sheets } = getServices();
+  // The sheet and the count files both ask for the headers, which are kept once they have arrived.
+  const { headers, gaps: headerGaps } = await sheets.headers(study, ctx);
+  const [sheet, located] = await Promise.all([
+    optionalPart('samples', gaps, ctx, (part) => sheets.sheet(study, part)),
+    matrices.locate(study, ctx),
+  ]);
+  gaps.push(...headerGaps, ...(sheet?.gaps ?? []), ...located.gaps);
+  // `locate` leaves out a Series Matrix with an empty table, which a caller has to hear about.
+  const countFiles = located.matrices.filter(({ source }) => source === 'ncbi_counts');
+  return { headers, sheet, countFiles };
+}
+
+/** The record as returned: samples as a count, and platforms with the names Entrez has for them. */
+function studyFields(record: StudyRecord, summaries: Readings['summaries']): FoundParts['study'] {
+  const { sampleIds, platforms, ...fields } = record;
+  return {
+    ...fields,
+    url: accessionUrl(record.accession),
+    sampleCount: sampleIds.length,
+    platforms: platforms.map((accession) => {
+      const { title, technology, organisms = [] } = summaries?.get(entrezUid(accession)) ?? {};
+      return {
+        accession,
+        ...(title && { title }),
+        ...(technology && { technology }),
+        organisms: [...organisms],
+      };
+    }),
+  };
+}
+
+interface Findings {
+  gaps: readonly Gap[];
+  matrices: readonly StandardMatrix[];
+  readings: Readings;
+  record: StudyRecord;
+  sampleFiles: readonly RemoteFile[];
+  tables: readonly RemoteFile[];
+}
+
+function addNotices(
+  { record, matrices, tables, sampleFiles, readings, gaps }: Findings,
+  notices: Notices,
+): void {
+  const parts = record.superSeriesOf.join(', ');
+  if (parts) {
+    notices.add(`This SuperSeries repeats the samples of ${parts}. Count them once.`);
+  }
+  const missing = matrices.find(({ source }) => source === 'ncbi_counts')?.samplesMissing ?? [];
+  if (missing.length > 0) {
+    const samples = missing.length === 1 ? 'sample' : 'samples';
+    notices.add(`NCBI's count matrix leaves out ${missing.length} ${samples}.`);
+  }
+  if (tables.length > TABLES_LISTED) {
+    notices.add(
+      `submitterTables has the first ${TABLES_LISTED} of ${tables.length} tables. ncbigeo_list_files lists them all.`,
+    );
+  }
+
+  // A matrix that could not be looked for may still exist.
+  if (matrices.some(({ hasValues }) => hasValues) || gapInMatrices(gaps, undefined)) return;
+  const none = 'No standard matrix of this study has values.';
+  if (tables.length > 0) {
+    notices.add(`${none} Read submitterTables with ncbigeo_read_file.`);
+  } else if (parts) {
+    notices.add(`${none} Its parts may have one: ${parts}.`);
+  } else if (readings.files && sampleFiles.some(isReadableTable)) {
+    notices.add(
+      `${none} Its tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
+    );
+  } else if (readings.files && readings.archive) {
+    notices.add(`${none} It has no table to read either. ncbigeo_list_files lists every file.`);
+  }
+}

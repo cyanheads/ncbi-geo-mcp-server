@@ -1,0 +1,93 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "3576",
+        "symbol": "CXCL8",
+        "description": "C-X-C motif chemokine ligand 8",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["4"],
+        "ensembl_gene_ids": ["ENSG00000169429"],
+        "synonyms": [
+          "IL8",
+          "NAF",
+          "GCP1",
+          "LECT",
+          "LUCT",
+          "NAP1",
+          "GCP-1",
+          "LYNAP",
+          "MDNCF",
+          "MONAP",
+          "NAP-1",
+          "SCYB8"
+        ]
+      },
+      "query": ["NAP1"]
+    },
+    {
+      "gene": {
+        "gene_id": "9476",
+        "symbol": "NAPSA",
+        "description": "napsin A aspartic peptidase",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["19"],
+        "ensembl_gene_ids": ["ENSG00000131400"],
+        "synonyms": ["KAP", "Kdap", "NAP1", "NAPA", "SNAPA", "NR1H2-AS1"]
+      },
+      "query": ["NAP1"]
+    },
+    {
+      "gene": {
+        "gene_id": "4673",
+        "symbol": "NAP1L1",
+        "description": "nucleosome assembly protein 1 like 1",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["12"],
+        "ensembl_gene_ids": ["ENSG00000187109"],
+        "synonyms": ["NRP", "NAP1", "NAP1L"]
+      },
+      "query": ["NAP1"]
+    },
+    {
+      "gene": {
+        "gene_id": "257397",
+        "symbol": "TAB3",
+        "description": "TGF-beta activated kinase 1 (MAP3K7) binding protein 3",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["X"],
+        "ensembl_gene_ids": ["ENSG00000157625"],
+        "synonyms": ["NAP1", "MAP3K7IP3"]
+      },
+      "query": ["NAP1"]
+    },
+    {
+      "gene": {
+        "gene_id": "10787",
+        "symbol": "NCKAP1",
+        "description": "NCK associated protein 1",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["2"],
+        "ensembl_gene_ids": ["ENSG00000061676"],
+        "synonyms": ["HEM2", "NAP1", "NAP125", "p125Nap1"]
+      },
+      "query": ["NAP1"]
+    }
+  ],
+  "total_count": 5
+}

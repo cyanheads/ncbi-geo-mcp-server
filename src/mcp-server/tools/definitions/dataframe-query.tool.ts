@@ -1,0 +1,240 @@
+/**
+ * @fileoverview `ncbigeo_dataframe_query`: one read-only SELECT over the tables on a canvas.
+ * @module mcp-server/tools/definitions/dataframe-query
+ */
+
+import { tool, z } from '@cyanheads/mcp-ts-core';
+import { CanvasIdSchema } from '@cyanheads/mcp-ts-core/canvas';
+import { JsonRpcErrorCode, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { countLimit } from '@/mcp-server/tools/count-limit.js';
+import { dataframeError } from '@/mcp-server/tools/dataframe-errors.js';
+import { planPage } from '@/mcp-server/tools/dataframe-page.js';
+import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
+import { blocks, type Cell, table } from '@/mcp-server/tools/shared-output.js';
+import { cell, DATA_NOTICE, dataNoticeField } from '@/mcp-server/tools/submitter-text.js';
+import { withCanvas } from '@/services/canvas/canvas-accessor.js';
+
+const ROW_CAP = 10_000;
+
+const rowLimit = countLimit({
+  field: 'limit',
+  default: 100,
+  cap: ROW_CAP,
+  description: 'Rows to return.',
+});
+
+/** The keys DuckDB gives a row: a second column named `gsm` is `gsm:1`. */
+function rowKeys(columns: readonly string[]): string[] {
+  const uses = new Map<string, number>();
+  return columns.map((name) => {
+    const earlier = uses.get(name) ?? 0;
+    uses.set(name, earlier + 1);
+    return earlier === 0 ? name : `${name}:${earlier}`;
+  });
+}
+
+/** A value in `content[]`. `NULL` is set in italics, apart from a text that reads `null`. */
+function valueCell(value: unknown): Cell {
+  if (value === null || value === undefined) return { markdown: '_null_' };
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
+  description:
+    'Run one read-only SQL SELECT (DuckDB) over the tables on a canvas. Attribute columns are text, so use TRY_CAST(ch1_age AS DOUBLE) for numbers. COUNT and other 64-bit integers come back as strings. When truncated is true, add ORDER BY with LIMIT and OFFSET to read on.',
+  annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
+
+  errors: [
+    {
+      reason: 'canvas_unavailable',
+      code: JsonRpcErrorCode.ServiceUnavailable,
+      when: 'This deployment has no SQL tables',
+      recovery:
+        'This deployment has no SQL tables. Page the results of ncbigeo_get_samples, ncbigeo_get_expression, or ncbigeo_read_file without stage.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'canvas_not_found',
+      code: JsonRpcErrorCode.NotFound,
+      when: 'Unknown or expired canvas ID',
+      recovery: 'Repeat the call that staged the data without canvas_id to get a new canvas.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'missing_table',
+      code: JsonRpcErrorCode.NotFound,
+      when: 'The SQL names a table the canvas does not have',
+      recovery:
+        "List the canvas's tables with ncbigeo_dataframe_describe, or stage the data again.",
+      thrownBy: 'service',
+    },
+    {
+      reason: 'invalid_sql',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'Syntax error, an unknown column or function, or a result column named __proto__',
+      recovery: 'Fix the SQL the message names. Column names are in ncbigeo_dataframe_describe.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'sql_execution_error',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The SELECT failed on a value it read, such as a CAST of text',
+      recovery:
+        'Wrap the failing conversion in TRY_CAST, or filter out the rows the message names.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'non_select_statement',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The statement is not a SELECT',
+      recovery: 'Send exactly one SELECT statement over the staged tables.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'multi_statement',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The SQL holds more than one statement',
+      recovery: 'Send exactly one SELECT statement over the staged tables.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'denied_function',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The SQL calls a function that reads files or settings, or runs SQL from a string',
+      recovery:
+        'Query only the staged tables with ordinary SELECT features; files and settings are not readable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'denied_function_in_plan',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The query plan calls a function that reads files',
+      recovery:
+        'Query only the staged tables with ordinary SELECT features; files and settings are not readable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'sql_read_only',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The SQL names a file as a table',
+      recovery:
+        'Query only the staged tables with ordinary SELECT features; files and settings are not readable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'plan_operator_not_allowed',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The query plan uses an operator outside read-only SELECT features',
+      recovery:
+        'Query only the staged tables with ordinary SELECT features; files and settings are not readable.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'out_of_memory',
+      code: JsonRpcErrorCode.DatabaseError,
+      when: 'The query needs more memory than one canvas has',
+      recovery:
+        'Filter or aggregate each table before joining it, and select only the columns you need.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'call_timed_out',
+      code: JsonRpcErrorCode.Timeout,
+      when: 'The query reached the 50-second limit of one call',
+      recovery:
+        'Filter or aggregate each table before joining it, or query fewer genes and samples at a time.',
+      thrownBy: 'service',
+    },
+  ],
+
+  input: z.object({
+    canvas_id: CanvasIdSchema.describe(
+      'The canvasId a call with stage returned: 10 characters. Not a table name.',
+    ),
+    sql: z
+      .string()
+      .describe(
+        'One SELECT over the tables of the canvas. Table and column names come from ncbigeo_dataframe_describe. DESCRIBE and SUMMARIZE of one table work too.',
+      ),
+    limit: rowLimit.schema,
+  }),
+
+  output: z.object({
+    columns: z
+      .array(z.string())
+      .describe(
+        'Column names in the order of the SELECT. They are the keys of each row; a repeated name gets :1, then :2.',
+      ),
+    rows: z
+      .array(z.looseObject({}).describe('One row, by column name.'))
+      .describe('The rows. 64-bit integers and decimals are strings; NULL is null.'),
+    rowCount: z.number().int().describe('Rows returned.'),
+    truncated: z
+      .boolean()
+      .describe('true when more rows follow these, cut by limit or by a LIMIT that ends the SQL.'),
+    dataNotice: dataNoticeField,
+  }),
+
+  enrichment: noticeEnrichment,
+  enrichmentTrailer: noticeTrailer,
+
+  async handler(input, ctx) {
+    const notices = new Notices();
+    const limit = rowLimit.apply(input.limit, notices);
+    const page = planPage(input.sql, limit);
+    const {
+      columns,
+      rows,
+      truncated = false,
+    } = await withCanvas(input.canvas_id, ctx, (canvas, signal) =>
+      canvas.query(page.sql, { rowLimit: page.rowLimit, signal }),
+    ).catch((error: unknown) => {
+      throw dataframeError(error);
+    });
+    // DuckDB's client gives a row as an object, where a value under this name is lost.
+    if (columns.includes('__proto__')) {
+      throw validationError(
+        'A column of the result is named __proto__, and its values cannot be returned.',
+        {
+          reason: 'invalid_sql',
+          recovery: { hint: 'Give the column another name with AS.' },
+        },
+      );
+    }
+
+    if (truncated) {
+      notices.add(
+        `More rows follow the ${rows.length} returned. To read on, repeat the query with ORDER BY, LIMIT ${page.rowLimit}, and OFFSET ${page.nextOffset}.`,
+      );
+      if (!page.hasOwnLimit && limit < ROW_CAP) {
+        notices.add(`Or raise limit, which goes up to ${ROW_CAP}.`);
+      }
+    } else if (rows.length === 0) {
+      notices.add(
+        'The query returned no rows. Text is compared as written, case included; SELECT DISTINCT on a column lists its values.',
+      );
+    }
+    notices.write(ctx);
+    return {
+      columns: rowKeys(columns),
+      rows,
+      rowCount: rows.length,
+      truncated,
+      dataNotice: DATA_NOTICE,
+    };
+  },
+
+  format: ({ columns, rows, rowCount, truncated, dataNotice }) => {
+    const text = blocks(
+      dataNotice,
+      `Rows: ${rowCount}. Truncated: ${truncated}.`,
+      rows.length > 0
+        ? table(
+            columns,
+            rows.map((row) => columns.map((column) => valueCell(row[column]))),
+          )
+        : `Columns: ${columns.map(cell).join(', ')}`,
+    );
+    return [{ type: 'text', text }];
+  },
+});

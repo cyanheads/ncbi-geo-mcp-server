@@ -1,0 +1,21 @@
+^PLATFORM = GPL6246
+#ID = transcript_cluster_id LINK_PRE:"https://www.affymetrix.com/LinkServlet?array=MoGene-1_0-st-v1&probeset="
+#GB_LIST = 
+#SPOT_ID = genomic location of the transcript cluster in the version of the genome assembly used at annotation time. Coordinates are standard 1-based (length=st
+#seqname = chromosome number
+#RANGE_GB = NCBI RefSeq for chromosome of current build
+#RANGE_STRAND = strand  (+|-)
+#RANGE_START = start  (integer). Coordinates are standard 1-based (length=stop-start+1).
+#RANGE_STOP = stop  (integer). Coordinates are standard 1-based (length=stop-start+1).
+#total_probes = Total number of probes contained by this transcript cluster.
+#gene_assignment = Gene information for each assigned mRNA for mRNAs that corresponds to known genes (multipart).
+#mrna_assignment = Description of the public mRNAs that should be detected by the sets within this transcript cluster based on sequence alignment (multipart).
+#category = Array design category of the transcript cluster
+!platform_table_begin
+ID	GB_LIST	SPOT_ID	seqname	RANGE_GB	RANGE_STRAND	RANGE_START	RANGE_STOP	total_probes	gene_assignment	mrna_assignment	category
+10344614	AK145513,AK145782	chr1:3054233-3054733	chr1	NC_000067.6	+	3054233	3054733	33	ENSMUST00000160944 // Gm16088 // predicted gene 16088 // --- // --- /// ENSMUST00000120800 // Gm14300 // predicted gene 14300 // --- // --- /// ENSMUST00000179907 // G430049J08Rik // RIKEN cDNA G430049J08 gene // --- // --- /// AK145513 // Gm2889 // predicted gene 2889 // 18 A1|18 // 100040658	ENSMUST00000160944 // ENSEMBL // havana:known chromosome:GRC	main
+10344616		chr1:3102016-3102125	chr1	NC_000067.6	+	3102016	3102125	25	ENSMUST00000082908 // Gm26206 // predicted gene, 26206 // --- // ---	ENSMUST00000082908 // ENSEMBL // ncrna:known chromosome:GRCm	main
+10344618		chr1:3276323-3277348	chr1	NC_000067.6	+	3276323	3277348	25	---	---	main
+10377550	NM_001127233,NM_011640,AB01781	chr11:69579981-69591873	chr11	NC_000077.6	+	69579981	69591873	23	NM_001127233 // Trp53 // transformation related protein 53 // 11 B2-C|11 42.83 cM // 22059 /// NM_011640 // Trp53 // transformation related protein 53 // 11 B2-C|11 42.83 cM // 22059 /// ENSMUST00000005371 // Trp53 // transformation related protein 53 // 11 B2-C|11 42.83 cM // 22059 /// ENSMUST00000108657 // Trp53 // transformation related protein 53 // 11 B2-C|11 42.83 cM // 22059	NM_001127233 // RefSeq // Mus musculus transformation relate	main
+10504755	AK145002,BC046553,BC051162,AK0	chr4:46576354-46577196	chr4	NC_000070.6	+	46576354	46577196	25	AK145002 // Sympk // symplekin // 7 A3|7 // 68188 /// BC046553 // Erbb2 // v-erb-b2 erythroblastic leukemia viral oncogene homolog 2, neuro/glioblastoma derived oncogene homolog (avian) // 11 D|11 61.75 cM // 13866	AK145002 // GenBank HTC // Mus musculus mammary gland RCB-05	main
+!platform_table_end

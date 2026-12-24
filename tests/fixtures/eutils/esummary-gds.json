@@ -1,0 +1,270 @@
+{
+ "header": {
+  "type": "esummary",
+  "version": "0.3"
+ },
+ "result": {
+  "uids": [
+   "200164073",
+   "200001297",
+   "810",
+   "200142150",
+   "308409796",
+   "308409790",
+   "100000570"
+  ],
+  "200164073": {
+   "uid": "200164073",
+   "accession": "GSE164073",
+   "gds": "",
+   "title": "Response to SARS-CoV-2 infection in cornea, limbus and sclera from human donors",
+   "summary": "Here we report the transcriptional response to SARS-CoV-2 in cornea, limbus and sclera from human cadaver donor tissue. All three tissues are characterized by an NFkB-mediated chemokine response to viral infection as well as type-I interferon stimulated genes.",
+   "gpl": "18573",
+   "gse": "164073",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2020/12/31",
+   "suppfile": "CSV",
+   "samples": [
+    {
+     "accession": "GSM4996090",
+     "title": "Limbus_mock_1"
+    },
+    {
+     "accession": "GSM4996087",
+     "title": "Cornea_CoV2_1"
+    }
+   ],
+   "relations": [],
+   "extrelations": [
+    {
+     "relationtype": "SRA",
+     "targetobject": "SRP299835",
+     "targetftplink": "ftp://ftp-trace.ncbi.nlm.nih.gov/sra/sra-instant/reads/ByStudy/sra/SRP/SRP299/SRP299835/"
+    }
+   ],
+   "n_samples": 18,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "34022129"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE164nnn/GSE164073/",
+   "geo2r": "yes",
+   "bioproject": "PRJNA688734"
+  },
+  "200001297": {
+   "uid": "200001297",
+   "accession": "GSE1297",
+   "gds": "810",
+   "title": "Incipient Alzheimer's Disease: Microarray Correlation Analyses",
+   "summary": "For these data, we analyzed hippocampal gene expression of nine control and 22 AD subjects of varying severity on 31 separate microarrays. We then tested the correlation of each gene's expression with MiniMental Status Examination (MMSE) and neurofibrillary tangle (NFT) scores across all 31 subjects",
+   "gpl": "96",
+   "gse": "1297",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by array",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2004/07/16",
+   "suppfile": "CEL, EXP, RPT, TXT",
+   "samples": [
+    {
+     "accession": "GSM21206",
+     "title": "Severe 723"
+    },
+    {
+     "accession": "GSM21203",
+     "title": "Severe 701"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 31,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "14769913"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE1nnn/GSE1297/",
+   "geo2r": "yes",
+   "bioproject": "PRJNA90219"
+  },
+  "810": {
+   "uid": "810",
+   "accession": "GDS810",
+   "gds": "810",
+   "title": "Alzheimer's disease at various stages of severity",
+   "summary": "Expression profiling of brain hippocampi from 22 postmortem subjects with Alzheimer's disease (AD) at various stages of severity.  7, 8, and 7 subjects diagnosed with incipient, moderate, and severe AD respectively.  Results provide insight into mechanisms underlying the early pathogenesis of AD.",
+   "gpl": "96",
+   "gse": "1297",
+   "taxon": "Homo sapiens",
+   "entrytype": "GDS",
+   "gdstype": "Expression profiling by array",
+   "ptechtype": "",
+   "valtype": "count",
+   "ssinfo": "disease state;disease state;disease state;disease state",
+   "subsetinfo": "4 disease state",
+   "pdat": "2004/07/16",
+   "suppfile": "CEL, EXP, RPT, TXT",
+   "samples": [
+    {
+     "accession": "GSM21215",
+     "title": "Control  976"
+    },
+    {
+     "accession": "GSM21217",
+     "title": "Control 1003"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 31,
+   "seriestitle": "Incipient Alzheimer's Disease: Microarray Correlation Analyses",
+   "platformtitle": "[HG-U133A] Affymetrix Human Genome U133A Array",
+   "platformtaxa": "Homo sapiens",
+   "samplestaxa": "Homo sapiens",
+   "pubmedids": [
+    "14769913"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/datasets/GDSnnn/GDS810/",
+   "geo2r": "",
+   "bioproject": "PRJNA90219"
+  },
+  "200142150": {
+   "uid": "200142150",
+   "accession": "GSE142150",
+   "gds": "",
+   "title": "Effect of zinc chelation on dengue virus (DENV) and respiratory syncytial virus (RSV) infection",
+   "summary": "This SuperSeries is composed of the SubSeries listed below.",
+   "gpl": "20301;27921",
+   "gse": "142150",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing; Other",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/11/30",
+   "suppfile": "RCC, TXT",
+   "samples": [
+    {
+     "accession": "GSM4221527",
+     "title": "GM12_A549_RNA-seq"
+    },
+    {
+     "accession": "GSM4221504",
+     "title": "GM1_A549"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 24,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE142nnn/GSE142150/",
+   "geo2r": "yes",
+   "bioproject": "PRJNA595980"
+  },
+  "308409796": {
+   "uid": "308409796",
+   "error": "cannot get document summary"
+  },
+  "308409790": {
+   "uid": "308409790",
+   "accession": "GSM8409790",
+   "gds": "",
+   "title": "0.1uM TAL Distal blastema, 14dpa rep1",
+   "summary": "Ambystoma mexicanum (sized 5 cm head to tail, aged 3 months)",
+   "gpl": "30838",
+   "gse": "272731",
+   "taxon": "Ambystoma mexicanum",
+   "entrytype": "GSM",
+   "gdstype": "",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2024/07/22",
+   "suppfile": "",
+   "samples": [],
+   "relations": [],
+   "extrelations": [
+    {
+     "relationtype": "SRA",
+     "targetobject": "SRX25403916",
+     "targetftplink": "ftp://ftp-trace.ncbi.nlm.nih.gov/sra/sra-instant/reads/ByExp/sra/SRX/SRX254/SRX25403916/"
+    }
+   ],
+   "n_samples": "",
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [],
+   "projects": [],
+   "ftplink": "",
+   "geo2r": "",
+   "bioproject": ""
+  },
+  "100000570": {
+   "uid": "100000570",
+   "accession": "GPL570",
+   "gds": "651;1237;1249",
+   "title": "[HG-U133_Plus_2] Affymetrix Human Genome U133 Plus 2.0 Array",
+   "summary": "Affymetrix submissions are typically submitted to GEO using the GEOarchive method described at http://www.ncbi.nlm.nih.gov/projects/geo/info/geo_affy.html  June 03, 2009: annotation table updated with netaffx build 28 June 06, 2012: annotation table updated with netaffx build 32 June 23, 2016: annot",
+   "gpl": "570",
+   "gse": "24277;52037;14596",
+   "taxon": "Homo sapiens",
+   "entrytype": "GPL",
+   "gdstype": "",
+   "ptechtype": "in situ oligonucleotide",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2003/11/07",
+   "suppfile": "",
+   "samples": [],
+   "relations": [
+    {
+     "relationtype": "Alternative to",
+     "targetobject": "GPL4454"
+    },
+    {
+     "relationtype": "Alternative to",
+     "targetobject": "GPL4866"
+    }
+   ],
+   "extrelations": [],
+   "n_samples": 177721,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/platforms/GPLnnn/GPL570/",
+   "geo2r": "",
+   "bioproject": ""
+  }
+ }
+}

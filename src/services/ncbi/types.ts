@@ -1,0 +1,351 @@
+/**
+ * @fileoverview Domain types every service and tool shares. Optional fields are absent when GEO does not say.
+ * @module services/ncbi/types
+ */
+
+export type AccessionKind = 'GSE' | 'GSM' | 'GPL' | 'GDS';
+
+/** A GEO accession; `id` is the whole accession, upper-cased: `GSE164073`. */
+export interface Accession {
+  id: string;
+  kind: AccessionKind;
+}
+
+/** What the record viewer says about an accession. Dates are ISO, and absent when GEO's text did not parse. */
+export type AccessionState =
+  | { state: 'found' /** SOFT text. */; record: string }
+  | { state: 'private'; releaseDate?: string; message: string }
+  | { state: 'deleted'; deletedOn?: string; message: string }
+  | { state: 'not_found'; message: string };
+
+/** A part of an answer that could not be read, and why. */
+export interface Gap {
+  part: string;
+  reason: string;
+}
+
+export interface Channel {
+  channel: 1 | 2;
+  label?: string;
+  molecule?: string;
+  organism?: string;
+  source?: string;
+  taxId?: number;
+}
+
+export interface Sample {
+  /** Values by {@link AttributeKey.key}. A null-prototype record: keys are submitter text. */
+  attributes: Record<string, string>;
+  /** One or two entries. */
+  channels: Channel[];
+  dataRowCount?: number;
+  description: string[];
+  /** `https` URLs of the sample's own files. */
+  files: string[];
+  gsm: string;
+  identifiers: { srx?: string; biosample?: string; relations: string[] };
+  library?: { strategy?: string; source?: string; selection?: string; instrument?: string };
+  platform: string;
+  processing: string[];
+  protocols: { name: string; channel?: 1 | 2; text: string }[];
+  studies: string[];
+  title: string;
+  type?: string;
+}
+
+export interface AttributeKey {
+  channel?: 1 | 2;
+  /** The attribute's column in the staged samples table. */
+  column: string;
+  /** `treatment`, `ch2:treatment`, `curated:disease state`. */
+  key: string;
+  kind: 'characteristic' | 'field' | 'curated';
+  /** The submitter's most common spelling. */
+  name: string;
+  /** 1 unless a sample repeats the name. */
+  occurrence: number;
+  /** The other spellings, when there are any. */
+  spellings?: string[];
+}
+
+export interface SampleSheet {
+  attributes: AttributeKey[];
+  gaps: Gap[];
+  organisms: string[];
+  platforms: string[];
+  samples: Sample[];
+  sources: { study: string; from: 'series_matrix' | 'record_viewer'; fileDate?: string }[];
+  /** One, or every study a GSM list was read from. */
+  studies: string[];
+  twoChannel: boolean;
+}
+
+/** One Series Matrix file, read up to its table. */
+export interface MatrixHeader {
+  compressedBytes?: number;
+  fileDate?: string;
+  platform: string;
+  /** 0 when the table is empty. */
+  rowCount: number;
+  sampleIds: string[];
+  study: string;
+  /** `!Series_platform_taxid`: the organisms of every platform of the study, not of this file. */
+  studyTaxIds: number[];
+  superSeriesOf: string[];
+  url: string;
+}
+
+export interface ProcessingNote {
+  lines: string[];
+  sampleCount: number;
+}
+
+export interface ColumnDefinitions {
+  columns: { name: string; definition: string }[];
+  gsm: string;
+}
+
+export interface StudyRecord {
+  accession: string;
+  bioproject?: string;
+  citations: string[];
+  contributors: string[];
+  institute?: string;
+  organisms: string[];
+  overallDesign?: string;
+  platforms: string[];
+  pmids: string[];
+  releaseDate?: string;
+  sampleIds: string[];
+  sraStudy?: string;
+  studyTypes: string[];
+  submittedDate?: string;
+  subSeriesOf: string[];
+  summary?: string;
+  superSeriesOf: string[];
+  taxIds: number[];
+  title: string;
+  updatedDate?: string;
+}
+
+export interface RemoteFile {
+  /** ISO date, US Eastern, as GEO's listings give it. */
+  date?: string;
+  /** The sample a file belongs to. */
+  gsm?: string;
+  /** The archive that holds a member with no URL of its own. */
+  inArchive?: string;
+  level: 'study' | 'sample';
+  name: string;
+  origin: 'submitter' | 'ncbi';
+  sizeBytes?: number;
+  /** Present and `true` when the size came from a listing that rounds (`413K`). */
+  sizeIsRounded?: boolean;
+  /** Upper-cased extension without the compression suffix: `CSV`, `XLSX`, `H5AD`. */
+  type: string;
+  url?: string;
+}
+
+export interface GeneRef {
+  description?: string;
+  ensemblIds: string[];
+  geneId: string;
+  /** The systematic name: `YFL039C` in yeast, `AT4G18960` in Arabidopsis. Human and mouse genes have none. */
+  locusTag?: string;
+  symbol?: string;
+  synonyms: string[];
+  taxId: number;
+}
+
+export type GeneResolution =
+  | {
+      input: string;
+      status: 'resolved';
+      gene: GeneRef;
+      as: 'symbol' | 'locus_tag' | 'alias' | 'gene_id' | 'ensembl_id';
+      /** Genes that have the input only as an alias. */
+      alsoAliasOf: GeneRef[];
+    }
+  | { input: string; status: 'ambiguous'; candidates: GeneRef[] }
+  | { input: string; status: 'unknown_gene' };
+
+export interface FeatureAnnotation {
+  ensemblIds: string[];
+  featureId: string;
+  geneIds: string[];
+  /** Systematic names beside the symbols. In a row without a symbol they are in `symbols` instead. */
+  locusTags?: string[];
+  symbols: string[];
+}
+
+export interface MatrixRef {
+  compressedBytes?: number;
+  fileDate?: string;
+  /** The platform's scientific names; empty when unknown. */
+  organisms: string[];
+  platform?: string;
+  rowCount?: number;
+  sampleIds: string[];
+  source: 'ncbi_counts' | 'series_matrix';
+  study: string;
+  url: string;
+  valueType: 'tpm' | 'fpkm' | 'raw_count' | 'submitter';
+}
+
+/** Values of selected rows. Arrays follow {@link MatrixRef.sampleIds}. */
+export interface MatrixRows {
+  /** Over every value in the file; absent when it has none. */
+  range?: { min: number; max: number; missing: number };
+  rows: Map<string, (number | null)[]>;
+  /** Each sample's sum over every row of the file. */
+  totals: number[];
+}
+
+export interface Stats {
+  max?: number;
+  mean?: number;
+  median?: number;
+  min?: number;
+  missing: number;
+  n: number;
+  sd?: number;
+}
+
+export interface Where {
+  attribute: string;
+  values: string[];
+}
+
+export interface UnavailableSample {
+  date?: string;
+  gsm: string;
+  state: 'private' | 'deleted' | 'not_found' | 'not_in_study' | 'unknown';
+}
+
+export interface AttributeSummary extends AttributeKey {
+  distinct: number;
+  samplesWith: number;
+  values: { value: string; count: number }[];
+  valuesOmitted: number;
+  varies: boolean;
+}
+
+export interface EntrezSummary {
+  accession: string;
+  bioproject?: string;
+  curatedDataSets: string[];
+  date?: string;
+  fileTypes: string[];
+  geo2r: boolean;
+  organisms: string[];
+  platforms: string[];
+  pmids: string[];
+  sampleCount?: number;
+  srx?: string;
+  studies: string[];
+  studyTypes: string[];
+  summary?: string;
+  technology?: string;
+  title: string;
+  uid: string;
+}
+
+export interface HumanGeneTable {
+  byEnsembl: Map<string, GeneRef[]>;
+  byId: Map<string, GeneRef>;
+  byName: Map<string, GeneRef[]>;
+  date: string;
+}
+
+export interface PlatformAnnotation {
+  byFeature: Map<string, FeatureAnnotation>;
+  date?: string;
+  /** Empty when the table names no genes. */
+  geneColumns: string[];
+  gpl: string;
+  source: 'ncbi' | 'submitter';
+  url: string;
+}
+
+export interface TableColumn {
+  idType?: 'gene_id' | 'symbol' | 'ensembl' | 'other';
+  /** Missing cells over every row of the file. */
+  missing: number;
+  name: string;
+  role: 'identifier' | 'sample' | 'statistic' | 'number' | 'text';
+  /** Number columns only, over every row of the file. */
+  sum?: number;
+  /** The cells that make a column of mostly numbers a text column, `0,14` among them. Absent for every other column. */
+  textCells?: NotedCells;
+  type: 'number' | 'text';
+}
+
+/** Cells of a column that are not what the column seems to hold, with some of them as written. */
+export interface NotedCells {
+  count: number;
+  examples: string[];
+}
+
+export interface OpenTable {
+  columns: TableColumn[];
+  delimiter?: string;
+  file: RemoteFile;
+  headerRow?: number;
+  /** Over every row of the identifier columns. Absent when nothing there looks like a date. */
+  identifierWarnings?: NotedCells;
+  /** Cells of number columns that hold `Inf` or `-Inf`, over every row of the file. */
+  infiniteCells: number;
+  preamble: string[];
+  rowCount: number;
+  /** Every row, from the bytes already fetched. Each call starts over. */
+  rows(): AsyncGenerator<(string | number | null)[]>;
+  sheet?: string;
+  sheets?: string[];
+  /** Column names that can belong to no sample: those made up for unnamed columns, and a header on several columns. */
+  unclearNames: ReadonlySet<string>;
+}
+
+export interface SampleMatch {
+  matched: { column: string; gsm: string; title: string; measure?: string }[];
+  rule?: string;
+  /** GSM numbers inside the study's run that the study does not list. */
+  skippedAccessions?: string[];
+  unmatchedColumns: string[];
+  unmatchedSamples: { gsm: string; title: string }[];
+}
+
+export interface MatrixSelection {
+  /** Absent selects every row. */
+  featureIds?: ReadonlySet<string>;
+  samples: Sample[];
+  totals?: number[];
+}
+
+/** What a caller narrowed a submitter table to. All of it is part of the table name's hash. */
+export interface TableSelection {
+  columns?: string[];
+  contains?: string;
+  headerRow?: number;
+  sheet?: string;
+  /** Lower-cased gene identifiers. */
+  tokens?: ReadonlySet<string>;
+}
+
+export interface StagedTable {
+  description: string;
+  kind: 'table' | 'view';
+  name: string;
+  rows: number;
+}
+
+/** An open canvas; each stage call adds to its lists. */
+export interface StageTarget {
+  canvasId: string;
+  replaced: string[];
+  tables: StagedTable[];
+}
+
+export interface Staged extends StageTarget {
+  expiresAt: string;
+  next: string;
+}

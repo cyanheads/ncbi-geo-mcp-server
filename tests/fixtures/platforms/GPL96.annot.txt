@@ -1,0 +1,37 @@
+^Annotation
+!Annotation_date = Aug 09 2016
+!Annotation_platform = GPL96
+!Annotation_platform_title = [HG-U133A] Affymetrix Human Genome U133A Array
+!Annotation_platform_organism = Homo sapiens
+#ID = ID from Platform data table
+#Gene title = Entrez Gene name
+#Gene symbol = Entrez Gene symbol
+#Gene ID = Entrez Gene identifier
+#UniGene title = Entrez UniGene name
+#UniGene symbol = Entrez UniGene symbol
+#UniGene ID = Entrez UniGene identifier
+#Nucleotide Title = Entrez Nucleotide title
+#GI = GenBank identifier
+#GenBank Accession = GenBank accession
+#Platform_CLONEID = CLONE_ID from Platform data table
+#Platform_ORF = ORF from Platform data table
+#Platform_SPOTID = SPOT_ID from Platform data table
+#Chromosome location = Entrez gene chromosome and location
+#Chromosome annotation = Entrez gene chromosome annotation
+#GO:Function = Gene Ontology Function term
+#GO:Process = Gene Ontology Process term
+#GO:Component = Gene Ontology Component term
+#GO:Function ID = Gene Ontology Function identifier
+#GO:Process ID = Gene Ontology Process identifier
+#GO:Component ID = Gene Ontology Component identifier
+!platform_table_begin
+ID	Gene title	Gene symbol	Gene ID	UniGene title	UniGene symbol	UniGene ID	Nucleotide Title	GI	GenBank Accession	Platform_CLONEID	Platform_ORF	Platform_SPOTID	Chromosome location	Chromosome annotation	GO:Function	GO:Process	GO:Component	GO:Function ID	GO:Process ID	GO:Component ID
+1007_s_at	microRNA 4640///discoidin domain receptor tyrosine kinase 1	MIR4640///DDR1	100616237///780				Human receptor tyrosine kinase DDR gene, complete cds	1753221	U48705				6p21.3	Chromosome 6, NC_000006.12 (30890883..30890972)///Chromosome 6, NC_000006.12 (30880909..30900156)	ATP binding///collagen binding///collagen binding///metal ion binding///protein binding///protein tyrosine kinase collag	branching involved in mammary gland duct morphogenesis///cell adhesion///collagen-activated tyrosine kinase receptor sig	basolateral plasma membrane///extracellular exosome///extracellular space///integral component of plasma membrane///plas	GO:0005524///GO:0005518///GO:0005518///GO:0046872///GO:0005515///GO:0038062///GO:0004714	GO:0060444///GO:0007155///GO:0038063///GO:0038063///GO:0043583///GO:0007566///GO:0030198///GO:0007595///GO:0060749///GO:	GO:0016323///GO:0070062///GO:0005615///GO:0005887///GO:0005886///GO:0043235
+1053_at	replication factor C subunit 2	RFC2	5982				Human replication factor C, 40-kDa subunit (A1) mRNA, complete cds	1590810	M87338				7q11.23	Chromosome 7, NC_000007.14 (74231502..74254458, complement)	ATP binding///contributes_to DNA clamp loader activity///enzyme binding///protein binding///contributes_to single-strand	DNA damage response, detection of DNA damage///DNA replication///error-free translesion synthesis///error-prone transles	Ctf18 RFC-like complex///DNA replication factor C complex///nucleoplasm	GO:0005524///contributes_to GO:0003689///GO:0019899///GO:0005515///contributes_to GO:0043142	GO:0042769///GO:0006260///GO:0070987///GO:0042276///GO:0006297///GO:0033683///GO:0006296///GO:1900264///GO:1901796///GO:	GO:0031390///GO:0005663///GO:0005654
+117_at	heat shock protein family A (Hsp70) member 6	HSPA6	3310				Human heat-shock protein HSP70B' gene	35221	X51757				1q23	Chromosome 1, NC_000001.11 (161524540..161526897)	ATP binding///ATPase activity, coupled///enzyme binding///heat shock protein binding///protein binding///unfolded protei	NOT cellular heat acclimation///cellular response to heat///cellular response to heat///protein refolding///response to 	colocalizes_with COP9 signalosome///blood microparticle///centriole///cytoplasm///cytosol///extracellular exosome	GO:0005524///GO:0042623///GO:0019899///GO:0031072///GO:0005515///GO:0051082	NOT GO:0070370///GO:0034605///GO:0034605///GO:0042026///GO:0006986	colocalizes_with GO:0008180///GO:0072562///GO:0005814///GO:0005737///GO:0005829///GO:0070062
+121_at	paired box 8	PAX8	7849				H.sapiens Pax8 mRNA	38425	X69699				2q13	Chromosome 2, NC_000002.12 (113215997..113278950, complement)	DNA binding///DNA binding///RNA polymerase II core promoter proximal region sequence-specific DNA binding///RNA polymera	anatomical structure morphogenesis///branching involved in ureteric bud morphogenesis///cellular response to gonadotropi	nucleoplasm///nucleoplasm///nucleus	GO:0003677///GO:0003677///GO:0000978///GO:0000979///GO:0005515///GO:0004996///GO:0003700///GO:0044212///GO:0001077	GO:0009653///GO:0001658///GO:0071371///GO:0007417///GO:0042472///GO:0001822///GO:0003337///GO:0001823///GO:0072284///GO:	GO:0005654///GO:0005654///GO:0005634
+201746_at	tumor protein p53	TP53	7157				Homo sapiens tumor protein p53 (TP53), transcript variant 1, mRNA	371502114	NM_000546				17p13.1	Chromosome 17, NC_000017.11 (7668402..7687550, complement)	ATP binding///DNA binding///RNA polymerase II transcription factor activity, sequence-specific DNA binding///RNA polymer	DNA damage response, signal transduction by p53 class mediator///DNA damage response, signal transduction by p53 class m	PML body///cytoplasm///cytosol///cytosol///endoplasmic reticulum///mitochondrial matrix///mitochondrion///colocalizes_wi	GO:0005524///GO:0003677///GO:0000981///GO:0001085///GO:0051087///GO:0003682///GO:0005507///GO:0001046///GO:0003684///GO:	GO:0030330///GO:0030330///GO:0006977///GO:0006978///GO:0000733///GO:0006983///GO:0007265///GO:0006284///GO:0007569///GO:	GO:0016605///GO:0005737///GO:0005829///GO:0005829///GO:0005783///GO:0005759///GO:0005739///colocalizes_with GO:0016604//
+211300_s_at	tumor protein p53	TP53	7157				Human p53 cellular tumor antigen mRNA, complete cds	189478	K03199				17p13.1	Chromosome 17, NC_000017.11 (7668402..7687550, complement)	ATP binding///DNA binding///RNA polymerase II transcription factor activity, sequence-specific DNA binding///RNA polymer	DNA damage response, signal transduction by p53 class mediator///DNA damage response, signal transduction by p53 class m	PML body///cytoplasm///cytosol///cytosol///endoplasmic reticulum///mitochondrial matrix///mitochondrion///colocalizes_wi	GO:0005524///GO:0003677///GO:0000981///GO:0001085///GO:0051087///GO:0003682///GO:0005507///GO:0001046///GO:0003684///GO:	GO:0030330///GO:0030330///GO:0006977///GO:0006978///GO:0000733///GO:0006983///GO:0007265///GO:0006284///GO:0007569///GO:	GO:0016605///GO:0005737///GO:0005829///GO:0005829///GO:0005783///GO:0005759///GO:0005739///colocalizes_with GO:0016604//
+216836_s_at	erb-b2 receptor tyrosine kinase 2	ERBB2	2064				Human c-erb-B-2 mRNA	31197	X03363				17q12	Chromosome 17, NC_000017.11 (39688084..39728662)	ATP binding///ErbB-3 class receptor binding///RNA polymerase I core binding///Ras guanyl-nucleotide exchange factor acti	ERBB2 signaling pathway///MAPK cascade///cell proliferation///cell surface receptor signaling pathway///cellular respons	apical plasma membrane///basolateral plasma membrane///cytoplasm///cytoplasmic vesicle///endosome membrane///integral co	GO:0005524///GO:0043125///GO:0001042///GO:0005088///contributes_to GO:0019838///GO:0042802///GO:0046934///GO:0008022///G	GO:0038128///GO:0000165///GO:0008283///GO:0007166///GO:0071364///GO:0071363///GO:0007167///GO:0007507///GO:0008045///GO:	GO:0016324///GO:0016323///GO:0005737///GO:0031410///GO:0010008///GO:0016021///GO:0043209///GO:0005634///GO:0048471///GO:
+AFFX-BioB-3_at												--Control								
+!platform_table_end

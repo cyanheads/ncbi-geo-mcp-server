@@ -1,0 +1,29 @@
+^PLATFORM = GPL891
+#ID = Agilent feature number
+#COL = Column
+#ROW = Row
+#NAME = Name
+#SPOT_ID = Spot identifier
+#CONTROL_TYPE = Control type
+#REFSEQ = RefSeqAccession
+#GB_ACC = GenBankAccession LINK_PRE:"http://www.ncbi.nlm.nih.gov/entrez/query.fcgi?cmd=Search&db=Nucleotide&term="
+#GENE = Entrez Gene ID LINK_PRE:"http://www.ncbi.nlm.nih.gov/entrez/query.fcgi?db=gene&cmd=Retrieve&dopt=Graphics&list_uids="
+#GENE_SYMBOL = Gene Symbol
+#GENE_NAME = Gene Name
+#UNIGENE_ID = UnigeneID
+#ENSEMBL_ID = EnsemblID
+#TIGR_ID = TIGRID
+#ACCESSION_STRING = Accession String
+#CHROMOSOMAL_LOCATION = Chromosomal Location
+#CYTOBAND = Cytoband
+#DESCRIPTION = Description
+#GO_ID = GoIDs
+#SEQUENCE = 
+!platform_table_begin
+ID	COL	ROW	NAME	SPOT_ID	CONTROL_TYPE	REFSEQ	GB_ACC	GENE	GENE_SYMBOL	GENE_NAME	UNIGENE_ID	ENSEMBL_ID	TIGR_ID	ACCESSION_STRING	CHROMOSOMAL_LOCATION	CYTOBAND	DESCRIPTION	GO_ID	SEQUENCE
+1	105	215	BrightCorner	BrightCorner	pos														
+3	105	213	NM_133204	A_51_P218104	FALSE	NM_133204	NM_133204	170734	Zfp371	zinc finger protein 371	Mm.155595		NP435215	ref|NM_133204|gb|AK139659|gb|AF204776|riken|B020008M15	chr7:5799660-5799719	mm|7qA1	Mus musculus zinc finger protein 371 (Zfp371), mRNA [NM_133204]	GO:0005634(nucleus)|GO:0008270(zinc ion binding)|GO:0046872(metal ion binding)	AGAAATGGAGGTTGGGTTGCCCCTATTCTGAGAGTCTCATCCCTTCATGGTCATTGTATA
+4	105	212	NM_134165	A_51_P137188	FALSE	NM_134165	NM_134165	171183	V1rc10	vomeronasal 1 receptor, C10	Mm.377164	ENSMUST00000077482	NP518917	ref|NM_134165|ref|NM_134166|ens|ENSMUST00000077482|ens|ENSMUST00000075750	chr6:66713325-66713384	mm|6qC1	Mus musculus vomeronasal 1 receptor, C10 (V1rc10), mRNA [NM_134165]	GO:0004872(receptor activity)|GO:0005550(pheromone binding)|GO:0005887(integral to plasma membrane)|GO:0016503(pheromone receptor activity)|GO:0019236(response to pheromone)	TAATGATGTTTCTCACTGGAGGGCATGCTTGGCTTAAAGATTTCTTAGGGTCATTGAACA
+11434	52	177	NM_001003817	A_51_P216179	FALSE	NM_001003817	NM_001003817	13866	Erbb2	v-erb-b2 erythroblastic leukemia viral oncogene homolog 2, neuro/glioblastoma derived oncogene homolog (avian)	Mm.290822	ENSMUST00000058295	NP811503	ref|NM_001003817|gb|BC053078|gb|U71126|ens|ENSMUST00000058295	chr11:98543549-98543608	mm|11qD	Mus musculus v-erb-b2 erythroblastic leukemia viral oncogene homolog 2, neuro/glioblastoma derived oncogene homolog (avian) (Erbb2), mRNA [NM_001003817]	GO:0000074(regulation of progression through cell cycle)|GO:0000166(nucleotide binding)|GO:0004672(protein kinase activity)|GO:0004674(protein serine/threonine kinase activity)|GO:0004713(protein-tyro	AGTGGATGGCATTGGAATCTATTCTCAGACGCCGGTTCACCCATCAGAGTGATGTGTGGA
+20920	8	151	NM_011640	A_51_P184738	FALSE	NM_011640	NM_011640	22059	Trp53	transformation related protein 53	Mm.222	ENSMUST00000005371	NP645958	ref|NM_011640|gb|AY212017|gb|BC005448|ens|ENSMUST00000005371	chr11:69673160-69673219	mm|11qB3	Mus musculus transformation related protein 53 (Trp53), mRNA [NM_011640]	GO:0000060(protein import into nucleus, translocation)|GO:0000074(regulation of progression through cell cycle)|GO:0003677(DNA binding)|GO:0003700(transcription factor activity)|GO:0005515(protein bin	AGTTGGGGAATAGGTTGATAGTTGTCAGGTCTCTGCTGGCCCAGCGAAATTCTATCCAGC
+!platform_table_end

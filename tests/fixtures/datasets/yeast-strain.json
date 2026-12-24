@@ -1,0 +1,18 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "851262",
+        "symbol": "TFC3",
+        "description": "transcription factor TFIIIC subunit TFC3",
+        "tax_id": "559292",
+        "taxname": "Saccharomyces cerevisiae S288C",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["I"],
+        "synonyms": ["FUN24", "TSV115"]
+      },
+      "query": ["TFC3"]
+    }
+  ],
+  "total_count": 1
+}

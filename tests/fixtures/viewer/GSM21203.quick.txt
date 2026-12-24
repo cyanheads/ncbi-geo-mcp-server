@@ -1,0 +1,68 @@
+^SAMPLE = GSM21203
+!Sample_title = Severe 701
+!Sample_geo_accession = GSM21203
+!Sample_status = Public on Jul 19 2004
+!Sample_submission_date = Apr 08 2004
+!Sample_last_update_date = Jan 19 2017
+!Sample_type = RNA
+!Sample_channel_count = 1
+!Sample_source_name_ch1 = hippocampal CA1 tissue
+!Sample_organism_ch1 = Homo sapiens
+!Sample_taxid_ch1 = 9606
+!Sample_characteristics_ch1 = ref #: 701
+!Sample_characteristics_ch1 = group: Severe
+!Sample_characteristics_ch1 = nft: 21
+!Sample_characteristics_ch1 = braak: 6
+!Sample_characteristics_ch1 = age: 85
+!Sample_characteristics_ch1 = mmse: 4
+!Sample_characteristics_ch1 = Sex: M
+!Sample_characteristics_ch1 = pmi: 2.5
+!Sample_molecule_ch1 = total RNA
+!Sample_description = Severe AD (MMSE<14); correlation of the expression of each gene was tested with MiniMental Status Examination (MMSE) and neurofibrillary tangle (NFT) scores
+!Sample_description = Keywords = bioinformatics
+!Sample_platform_id = GPL96
+!Sample_contact_name = Ada,B,Example
+!Sample_contact_email = ada.example@example.org,grace@example.org
+!Sample_contact_phone = 555-0100
+!Sample_contact_laboratory = Example Lab
+!Sample_contact_department = Department of Examples
+!Sample_contact_institute = Example University
+!Sample_contact_address = 1 Example Street
+!Sample_contact_city = Exampleton
+!Sample_contact_state = EX
+!Sample_contact_zip/postal_code = 00000
+!Sample_contact_country = Nowhere
+!Sample_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM21nnn/GSM21203/suppl/GSM21203.cel.gz
+!Sample_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM21nnn/GSM21203/suppl/GSM21203.exp.gz
+!Sample_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM21nnn/GSM21203/suppl/GSM21203.rpt.gz
+!Sample_supplementary_file = ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM21nnn/GSM21203/suppl/GSM21203.txt.gz
+!Sample_relation = Affiliated with: GSM697331
+!Sample_series_id = GSE1297
+!Sample_data_row_count = 22283
+#ID_REF = Affymetrix gene ID
+#VALUE = 'signal' a measure of the abundance of a transcript
+#ABS_CALL = the call in an absolute analysis that indicates if the transcript was present (P), absent (A), marginal (M), or no call (NC)
+#DETECTION P-VALUE = 'detection p-value', p-value that indicates the significance level of the detection call
+!sample_table_begin
+ID_REF	VALUE	ABS_CALL	DETECTION P-VALUE
+AFFX-BioB-5_at	883.6	P	0.325
+AFFX-BioB-M_at	1621.9	P	0.082
+AFFX-BioB-3_at	529.8	P	0.391
+AFFX-BioC-5_at	3103.5	P	0.105
+AFFX-BioC-3_at	2305.8	P	0.476
+AFFX-BioDn-5_at	2154	P	0.274
+AFFX-BioDn-3_at	17220.8	P	0.039
+AFFX-CreX-5_at	29665.2	P	1
+AFFX-CreX-3_at	38071.2	P	1
+AFFX-DapX-5_at	15.3	A	0.792
+AFFX-DapX-M_at	129.2	A	0.911
+AFFX-DapX-3_at	22.9	A	0.753
+AFFX-LysX-5_at	53	A	0.156
+AFFX-LysX-M_at	26.9	A	0.884
+AFFX-LysX-3_at	13.1	A	0.035
+AFFX-PheX-5_at	11.1	A	0.793
+AFFX-PheX-M_at	13.4	A	0.2
+AFFX-PheX-3_at	23.1	A	0.208
+AFFX-ThrX-5_at	10.6	A	0.18
+AFFX-ThrX-M_at	91.4	A	0.445
+!sample_table_end

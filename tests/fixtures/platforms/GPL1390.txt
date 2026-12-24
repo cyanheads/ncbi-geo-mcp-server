@@ -1,0 +1,21 @@
+^PLATFORM = GPL1390
+#ID = 
+#COL = column
+#ROW = row
+#NAME = Name
+#SPOT_ID = Probe name
+#CONTROL_TYPE = Control type
+#GENE_NAME = Gene name
+#TOP_HIT = Top hit
+#DESCRIPTION = Description
+#Cluster ID = UniGene cluster id
+#GB_ACC = GenBank Accession LINK_PRE:"http://www.ncbi.nlm.nih.gov/nuccore/?term="
+#Ensembl Gene ID = Ensembl Gene ID
+#Refseq ID = Refseq accession
+!platform_table_begin
+ID	COL	ROW	NAME	SPOT_ID	CONTROL_TYPE	GENE_NAME	TOP_HIT	DESCRIPTION	Cluster ID	GB_ACC	Ensembl Gene ID	Refseq ID
+1	105	215	Pro25G	(+)Pro25G-03	pos	Pro25G	NA	Pro25G				
+3	105	213	I_931134	A_23_P146576	FALSE	FS	GP|AAH32499.1	Forssman glycolipid synthetase, may be enzymatically inactive; canine homolog FS produces Forssman glycolipids involved in tropism and binding of pathogenic org	Hs.495419	NM_021996	ENSG00000148288	
+4	105	212	I_1000682	A_23_P125016	FALSE	I_1000682	GP|AAF52941.1	Protein with strong similarity to S. cerevisiae Rps31p, which is both a ribosomal protein and a protein conjugation factor, member of both the ubiquitin family 				
+1330	99	176	I_958219	A_23_P26807	FALSE	TP53	SP|P04637	Tumor protein p53, transcription factor involved in cell cycle regulation, DNA repair, and apoptosis; sporadic gene mutation is associated with various cancers,	Hs.408312	NM_000546	ENSG00000141510	NM_000546
+!platform_table_end

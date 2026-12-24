@@ -1,0 +1,6 @@
+# Program:featureCounts v2.0.0; Command:"featureCounts" "-a" "/home/user/workspace/refData/ensemble/Mus_musculus.GRCm38.98.gtf" "-T" "64" "-g" "gene_name" "-p" "-o" "featureCounts_pp2a_geneid.txt" "WT1" "WT2" "WT3" "CKO1" "CKO2" "CKO3" 
+Geneid	Chr	Start	End	Strand	Length	WT1	WT2	WT3	CKO1	CKO2	CKO3
+4933401J01Rik	1	3073253	3074322	+	1070	0	0	0	1	1	0
+Gm26206	1	3102016	3102125	+	110	0	0	0	0	0	0
+Xkr4	1;1;1;1;1;1;1	3205901;3206523;3213439;3213609;3214482;3421702;3670552	3207317;3207317;3215632;3216344;3216968;3421901;3671498	-;-;-;-;-;-;-	6094	0	0	0	1	20	0
+Gm18956	1	3252757	3253236	+	480	0	0	0	0	0	0

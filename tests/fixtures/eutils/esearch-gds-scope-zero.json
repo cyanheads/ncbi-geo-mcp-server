@@ -1,0 +1,268 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "0",
+  "retmax": "0",
+  "retstart": "0",
+  "idlist": [],
+  "translationset": [
+   {
+    "from": "cornea",
+    "to": "\"cornea\"[MeSH Terms] OR cornea[All Fields]"
+   }
+  ],
+  "translationstack": [
+   {
+    "term": "gsm[ETYP]",
+    "field": "ETYP",
+    "count": "8918159",
+    "explode": "N"
+   },
+   {
+    "term": "\"cornea\"[MeSH Terms]",
+    "field": "MeSH Terms",
+    "count": "6330",
+    "explode": "Y"
+   },
+   {
+    "term": "cornea[All Fields]",
+    "field": "All Fields",
+    "count": "5722",
+    "explode": "N"
+   },
+   "OR",
+   "GROUP",
+   "AND",
+   {
+    "term": "\"axolotl\"[ORGN]",
+    "field": "ORGN",
+    "count": "5831",
+    "explode": "Y"
+   },
+   "AND",
+   {
+    "term": "\"0001/01/01\"[PDAT]",
+    "field": "PDAT",
+    "count": "0",
+    "explode": "N"
+   },
+   {
+    "term": "\"2023/01/01\"[PDAT]",
+    "field": "PDAT",
+    "count": "0",
+    "explode": "N"
+   },
+   "RANGE",
+   "GROUP",
+   "AND",
+   {
+    "term": "GSE166916[ACCN]",
+    "field": "ACCN",
+    "count": "22",
+    "explode": "N"
+   },
+   {
+    "term": "GSE201446[ACCN]",
+    "field": "ACCN",
+    "count": "618",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE182746[ACCN]",
+    "field": "ACCN",
+    "count": "63",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE200423[ACCN]",
+    "field": "ACCN",
+    "count": "8",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE196098[ACCN]",
+    "field": "ACCN",
+    "count": "14",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE184948[ACCN]",
+    "field": "ACCN",
+    "count": "20",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE192477[ACCN]",
+    "field": "ACCN",
+    "count": "20",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE183645[ACCN]",
+    "field": "ACCN",
+    "count": "5",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE182296[ACCN]",
+    "field": "ACCN",
+    "count": "14",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE157716[ACCN]",
+    "field": "ACCN",
+    "count": "22",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE165901[ACCN]",
+    "field": "ACCN",
+    "count": "22",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE136546[ACCN]",
+    "field": "ACCN",
+    "count": "6",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE151535[ACCN]",
+    "field": "ACCN",
+    "count": "19",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE132325[ACCN]",
+    "field": "ACCN",
+    "count": "8",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE132317[ACCN]",
+    "field": "ACCN",
+    "count": "11",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE122939[ACCN]",
+    "field": "ACCN",
+    "count": "14",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE111213[ACCN]",
+    "field": "ACCN",
+    "count": "29",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE95355[ACCN]",
+    "field": "ACCN",
+    "count": "10",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE121737[ACCN]",
+    "field": "ACCN",
+    "count": "5",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE106269[ACCN]",
+    "field": "ACCN",
+    "count": "1606",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE116788[ACCN]",
+    "field": "ACCN",
+    "count": "29",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE116777[ACCN]",
+    "field": "ACCN",
+    "count": "22",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE108493[ACCN]",
+    "field": "ACCN",
+    "count": "58",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE103087[ACCN]",
+    "field": "ACCN",
+    "count": "10",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE92429[ACCN]",
+    "field": "ACCN",
+    "count": "44",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE78034[ACCN]",
+    "field": "ACCN",
+    "count": "51",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE74372[ACCN]",
+    "field": "ACCN",
+    "count": "10",
+    "explode": "N"
+   },
+   "OR",
+   {
+    "term": "GSE34394[ACCN]",
+    "field": "ACCN",
+    "count": "23",
+    "explode": "N"
+   },
+   "OR",
+   "GROUP",
+   "AND",
+   {
+    "term": "\"high throughput sequencing\"[PTYP]",
+    "field": "PTYP",
+    "count": "6419998",
+    "explode": "N"
+   },
+   "AND"
+  ],
+  "querytranslation": "gsm[ETYP] AND (\"cornea\"[MeSH Terms] OR cornea[All Fields]) AND \"axolotl\"[ORGN] AND (\"0001/01/01\"[PDAT] : \"2023/01/01\"[PDAT]) AND (GSE166916[ACCN] OR GSE201446[ACCN] OR GSE182746[ACCN] OR GSE200423[ACCN] OR GSE196098[ACCN] OR GSE184948[ACCN] OR GSE192477[ACCN] OR GSE183645[ACCN] OR GSE182296[ACCN] OR GSE157716[ACCN] OR GSE165901[ACCN] OR GSE136546[ACCN] OR GSE151535[ACCN] OR GSE132325[ACCN] OR GSE132317[ACCN] OR GSE122939[ACCN] OR GSE111213[ACCN] OR GSE95355[ACCN] OR GSE121737[ACCN] OR GSE106269[ACCN] OR GSE116788[ACCN] OR GSE116777[ACCN] OR GSE108493[ACCN] OR GSE103087[ACCN] OR GSE92429[ACCN] OR GSE78034[ACCN] OR GSE74372[ACCN] OR GSE34394[ACCN]) AND \"high throughput sequencing\"[PTYP]"
+ }
+}

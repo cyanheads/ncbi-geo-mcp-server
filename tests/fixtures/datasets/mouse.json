@@ -1,0 +1,35 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "13866",
+        "symbol": "Erbb2",
+        "description": "erb-b2 receptor tyrosine kinase 2",
+        "tax_id": "10090",
+        "taxname": "Mus musculus",
+        "common_name": "house mouse",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["11"],
+        "ensembl_gene_ids": ["ENSMUSG00000062312"],
+        "synonyms": ["Neu", "HER2", "HER-2", "c-neu", "Erbb-2", "c-erbB2", "l11Jus8", "mKIAA3023"]
+      },
+      "query": ["Erbb2"]
+    },
+    {
+      "gene": {
+        "gene_id": "110308",
+        "symbol": "Krt5",
+        "description": "keratin 5",
+        "tax_id": "10090",
+        "taxname": "Mus musculus",
+        "common_name": "house mouse",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["15"],
+        "ensembl_gene_ids": ["ENSMUSG00000061527"],
+        "synonyms": ["K5", "CK5", "Tfip8", "Krt2-5", "3300001P10Rik"]
+      },
+      "query": ["Krt5"]
+    }
+  ],
+  "total_count": 2
+}

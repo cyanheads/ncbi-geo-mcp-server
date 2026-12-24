@@ -1,0 +1,5 @@
+	0point1-uM-dist-sample-1	0point1-uM-dist-sample-2	0point1-uM-dist-sample-3	1-uM-dist-sample-1	1-uM-dist-sample-2	1-uM-dist-sample-3	5-uM-dist-sample-1	5-uM-dist-sample-2	5-uM-dist-sample-3	DMSO-dist-sample-1	DMSO-dist-sample-2	DMSO-dist-sample-3	DMSO-prox-sample-1	DMSO-prox-sample-2	DMSO-prox-sample-3
+AMEX60DD000001	0.00	1.63	1.84	1.60	3.66	1.87	7.65	0.00	17.50	1.88	10.10	2.79	2.87	6.46	4.74
+AMEX60DD000002	7.24	2.74	4.06	3.48	2.77	2.86	4.56	0.54	0.64	2.37	2.03	2.42	3.11	1.96	0.62
+AMEX60DD000003	33.97	26.17	45.10	44.21	49.55	42.84	47.82	17.08	40.81	32.77	32.95	35.73	38.98	25.99	29.46
+AMEX60DD000004	5.35	2.19	7.21	10.27	7.16	3.89	4.17	2.30	4.14	1.71	4.98	1.56	3.60	4.62	2.87

@@ -17,6 +17,7 @@
 /.vitest/
 /node_modules/.vitest-cache/
 /logs/
+/local/
 /.cache/
 /.tsbuildinfo*
 /.github/

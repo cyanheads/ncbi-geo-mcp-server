@@ -1,0 +1,56 @@
+{
+  "header": {
+    "type": "esearch",
+    "version": "0.3"
+  },
+  "esearchresult": {
+    "count": "2",
+    "retmax": "2",
+    "retstart": "0",
+    "idlist": ["2064", "7157"],
+    "translationset": [],
+    "translationstack": [
+      {
+        "term": "\"HER-2/neu\"[Gene Name]",
+        "field": "Gene Name",
+        "count": "2",
+        "explode": "N"
+      },
+      {
+        "term": "\"TP53%\"[Gene Name]",
+        "field": "Gene Name",
+        "count": "689",
+        "explode": "N"
+      },
+      "OR",
+      {
+        "term": "\"ENSG00000141510\"[All Fields]",
+        "field": "All Fields",
+        "count": "1",
+        "explode": "N"
+      },
+      "OR",
+      "GROUP",
+      {
+        "term": "txid9606[Organism]",
+        "field": "Organism",
+        "count": "360879",
+        "explode": "Y"
+      },
+      "AND",
+      {
+        "term": "alive[prop]",
+        "field": "prop",
+        "count": "75104740",
+        "explode": "N"
+      },
+      "AND"
+    ],
+    "querytranslation": "(\"HER-2/neu\"[Gene Name] OR \"TP53%\"[Gene Name] OR \"ENSG00000141510\"[All Fields]) AND txid9606[Organism] AND alive[prop]",
+    "warninglist": {
+      "phrasesignored": [],
+      "quotedphrasesnotfound": ["\"nosuchgene7\"[Gene Name]"],
+      "outputmessages": []
+    }
+  }
+}

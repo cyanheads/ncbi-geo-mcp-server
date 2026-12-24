@@ -21,6 +21,40 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "NCBI_API_KEY",
+          "description": "Optional NCBI API key. Raises NCBI's request limit from 3 to 10 a second for searches. Create one in the settings of an NCBI account.",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "NCBI_ADMIN_EMAIL",
+          "description": "Optional contact address sent to NCBI's search service with each request. No address is sent without it.",
+          "format": "string",
+          "isRequired": false
+        },
+        {
+          "name": "NCBIGEO_CLAMP_LIMITS",
+          "description": "Serve a count over its cap at the cap and say so. Set false to reject it.",
+          "format": "boolean",
+          "isRequired": false,
+          "default": "true"
+        },
+        {
+          "name": "NCBIGEO_DATAFRAME_DROP_ENABLED",
+          "description": "Register ncbigeo_dataframe_drop, which deletes a staged SQL table.",
+          "format": "boolean",
+          "isRequired": false,
+          "default": "false"
+        },
+        {
+          "name": "CANVAS_PROVIDER_TYPE",
+          "description": "SQL tables: 'duckdb', or 'none' to turn them off.",
+          "format": "string",
+          "isRequired": false,
+          "default": "duckdb"
         }
       ],
       "transport": {
@@ -74,6 +108,40 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "NCBI_API_KEY",
+          "description": "Optional NCBI API key. Raises NCBI's request limit from 3 to 10 a second for searches. Create one in the settings of an NCBI account.",
+          "format": "string",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "NCBI_ADMIN_EMAIL",
+          "description": "Optional contact address sent to NCBI's search service with each request. No address is sent without it.",
+          "format": "string",
+          "isRequired": false
+        },
+        {
+          "name": "NCBIGEO_CLAMP_LIMITS",
+          "description": "Serve a count over its cap at the cap and say so. Set false to reject it.",
+          "format": "boolean",
+          "isRequired": false,
+          "default": "true"
+        },
+        {
+          "name": "NCBIGEO_DATAFRAME_DROP_ENABLED",
+          "description": "Register ncbigeo_dataframe_drop, which deletes a staged SQL table.",
+          "format": "boolean",
+          "isRequired": false,
+          "default": "false"
+        },
+        {
+          "name": "CANVAS_PROVIDER_TYPE",
+          "description": "SQL tables: 'duckdb', or 'none' to turn them off.",
+          "format": "string",
+          "isRequired": false,
+          "default": "duckdb"
         }
       ],
       "transport": {

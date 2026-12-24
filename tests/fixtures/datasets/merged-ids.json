@@ -1,0 +1,58 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "2952",
+        "symbol": "GSTT1",
+        "description": "glutathione S-transferase theta 1",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["22"]
+      },
+      "query": ["2952"]
+    },
+    {
+      "gene": {
+        "gene_id": "51754",
+        "symbol": "TMEM8B",
+        "description": "transmembrane protein 8B",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["9"],
+        "ensembl_gene_ids": ["ENSG00000137103"],
+        "synonyms": ["NAG5", "NGX6", "FP588", "NAG-5", "NGX6a", "C9orf127", "LINC00950"]
+      },
+      "query": ["92973"],
+      "warning": {
+        "gene_warning_code": "REPLACED_GENE_ID",
+        "reason": "This GeneID has been replaced.",
+        "message": "The gene you requested, 92973, is a valid NCBI Gene ID that has been replaced by the current Gene ID, 51754."
+      }
+    },
+    {
+      "gene": {
+        "gene_id": "84458",
+        "symbol": "LCOR",
+        "description": "ligand dependent nuclear receptor corepressor",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["10"],
+        "ensembl_gene_ids": ["ENSG00000196233"],
+        "synonyms": ["MLR2", "C10orf12"]
+      },
+      "query": ["26148"],
+      "warning": {
+        "gene_warning_code": "REPLACED_GENE_ID",
+        "reason": "This GeneID has been replaced.",
+        "message": "The gene you requested, 26148, is a valid NCBI Gene ID that has been replaced by the current Gene ID, 84458."
+      }
+    }
+  ],
+  "total_count": 3
+}

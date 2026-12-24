@@ -1,0 +1,42 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "0",
+  "retmax": "0",
+  "retstart": "0",
+  "idlist": [],
+  "translationset": [],
+  "querytranslation": "zqoxv[AUTH] OR zqlxv[AUTH] OR zqaexv[AUTH] OR zqssxv[AUTH] OR zqdxv[AUTH] OR zqethxv[AUTH] OR zqthornxv[AUTH] OR zqoexv[AUTH] OR zqixv[AUTH] OR zqaxv[AUTH] OR zq engxv[AUTH] OR zqhxv[AUTH] OR zqtxv[AUTH] OR zqzxv[AUTH] OR zqixv[AUTH] OR zqxv[AUTH] OR zqijxv[AUTH] OR zqlxv[AUTH] OR zqxv[AUTH] OR zqOxv[AUTH] OR zqLxv[AUTH] OR zqAExv[AUTH] OR zqThornxv[AUTH] OR zqIxv[AUTH]",
+  "errorlist": {
+   "phrasesnotfound": [
+    "zqoxv[AUTH]",
+    "zqlxv[AUTH]",
+    "zqaexv[AUTH]",
+    "zqssxv[AUTH]",
+    "zqdxv[AUTH]",
+    "zqethxv[AUTH]",
+    "zqthornxv[AUTH]",
+    "zqoexv[AUTH]",
+    "zqixv[AUTH]",
+    "zqaxv[AUTH]",
+    "zq engxv[AUTH]",
+    "zqhxv[AUTH]",
+    "zqtxv[AUTH]",
+    "zqzxv[AUTH]",
+    "zqxv[AUTH]",
+    "zqijxv[AUTH]"
+   ],
+   "fieldsnotfound": []
+  },
+  "warninglist": {
+   "phrasesignored": [],
+   "quotedphrasesnotfound": [],
+   "outputmessages": [
+    "No items found."
+   ]
+  }
+ }
+}

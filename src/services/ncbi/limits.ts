@@ -1,0 +1,51 @@
+/**
+ * @fileoverview Fixed limits on calls, waits, and reads. None of them is configurable.
+ * @module services/ncbi/limits
+ */
+
+const MB = 1024 * 1024;
+
+/** One tool call, counted from `ctx.timestamp`. */
+export const CALL_BUDGET_MS = 50_000;
+
+/** How much earlier than the call a part that may become a gap stops. */
+export const OPTIONAL_PART_MARGIN_MS = 5_000;
+
+/** Longest wait for the record viewer, before the file server is asked in its place. */
+export const VIEWER_WAIT_MS = 20_000;
+
+/** Longest wait for a study's matrix files, before the record viewer is asked for its samples. */
+export const MATRIX_FILES_WAIT_MS = 25_000;
+
+/** Longest wait in a host's queue, or for a large-read slot. */
+export const MAX_QUEUE_WAIT_MS = 20_000;
+
+/** Files read at once, per process, under the limits below. */
+export const MAX_LARGE_READS = 2;
+
+/** Bytes of a file as stored on the server, and after gunzip. */
+export interface ByteLimits {
+  decodedBytes: number;
+  storedBytes: number;
+}
+
+/** A Series Matrix or an NCBI count file. */
+export const MATRIX_FILE_LIMITS: ByteLimits = { storedBytes: 300 * MB, decodedBytes: 1024 * MB };
+
+/** Submitter text files, summed over one call. */
+export const TEXT_FILE_LIMITS: ByteLimits = { storedBytes: 100 * MB, decodedBytes: 200 * MB };
+
+/** A submitter workbook: `decodedBytes` is the unpacked size in the ZIP directory. */
+export const WORKBOOK_LIMITS: ByteLimits = { storedBytes: 30 * MB, decodedBytes: 400 * MB };
+
+/** A platform table, from NCBI or the submitter. Only the decoded size is limited. */
+export const PLATFORM_TABLE_LIMITS: ByteLimits = {
+  storedBytes: 250 * MB,
+  decodedBytes: 250 * MB,
+};
+
+/** Row count times selected samples in one matrix load. */
+export const MAX_STAGED_VALUES = 40_000_000;
+
+/** Samples in one matrix load. */
+export const MAX_STAGED_SAMPLES = 8_000;

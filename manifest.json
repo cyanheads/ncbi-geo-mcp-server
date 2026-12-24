@@ -21,7 +21,10 @@
       "env": {
         "MCP_TRANSPORT_TYPE": "stdio",
         "MCP_AUTH_MODE": "none",
-        "NODE_ENV": "production"
+        "CANVAS_PROVIDER_TYPE": "none",
+        "NODE_ENV": "production",
+        "NCBI_API_KEY": "${user_config.ncbi_api_key}",
+        "NCBI_ADMIN_EMAIL": "${user_config.ncbi_admin_email}"
       }
     }
   },
@@ -32,5 +35,21 @@
   },
   "tools_generated": true,
   "prompts_generated": true,
-  "user_config": {}
+  "user_config": {
+    "ncbi_api_key": {
+      "type": "string",
+      "title": "NCBI API Key",
+      "description": "Optional NCBI API key. Raises NCBI's request limit from 3 to 10 a second for searches. Create one in the settings of an NCBI account.",
+      "required": false,
+      "sensitive": true,
+      "default": ""
+    },
+    "ncbi_admin_email": {
+      "type": "string",
+      "title": "NCBI Admin Email",
+      "description": "Optional contact address sent to NCBI's search service with each request. No address is sent without it.",
+      "required": false,
+      "default": ""
+    }
+  }
 }

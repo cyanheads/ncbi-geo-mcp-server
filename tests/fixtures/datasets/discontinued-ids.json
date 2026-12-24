@@ -1,0 +1,42 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "7157",
+        "symbol": "TP53",
+        "description": "tumor protein p53",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["17"],
+        "ensembl_gene_ids": ["ENSG00000141510"],
+        "synonyms": ["P53", "BCC7", "LFS1", "BMFS5", "TRP53"]
+      },
+      "query": ["7157"]
+    },
+    {
+      "gene": {
+        "gene_id": "100128329"
+      },
+      "query": ["100128329"],
+      "warning": {
+        "gene_warning_code": "DISCONTINUED_GENE_ID",
+        "reason": "This GeneID has been discontinued.",
+        "message": "The gene you requested, 100128329, is a valid NCBI Gene ID that has been discontinued."
+      }
+    },
+    {
+      "gene": {
+        "gene_id": "100131510"
+      },
+      "query": ["100131510"],
+      "warning": {
+        "gene_warning_code": "DISCONTINUED_GENE_ID",
+        "reason": "This GeneID has been discontinued.",
+        "message": "The gene you requested, 100131510, is a valid NCBI Gene ID that has been discontinued."
+      }
+    }
+  ],
+  "total_count": 3
+}

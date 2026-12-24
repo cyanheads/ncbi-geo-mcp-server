@@ -1,0 +1,382 @@
+/**
+ * @fileoverview GEO's search index through E-utilities: searches, record summaries, the studies of a paper, and platforms by name.
+ * @module services/entrez/entrez-service
+ */
+
+import { type Context, z } from '@cyanheads/mcp-ts-core';
+import { validationError } from '@cyanheads/mcp-ts-core/errors';
+import { parseAccession } from '@/services/ncbi/accession.js';
+import { isoDate } from '@/services/ncbi/dates.js';
+import { removeEmails } from '@/services/ncbi/email-addresses.js';
+import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
+import { EUTILS_HOST } from '@/services/ncbi/hosts.js';
+import { plainText } from '@/services/ncbi/plain-text.js';
+import type { EntrezSummary } from '@/services/ncbi/types.js';
+import { unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
+import { type EntrezService, getServices, type TermCount } from '@/services/services.js';
+import { quoted } from './field-tags.js';
+import { buildPlatformQuery, isStudyUid, readMisses, studyOfUid, taxon } from './query-builder.js';
+
+/** Records in one `esummary` request. */
+const SUMMARY_BATCH = 500;
+
+/** Platforms whose titles are compared with a name. When more match, those with the most samples are. */
+const MAX_PLATFORMS_READ = 500;
+
+/** Platforms an `ambiguous_platform` message lists. */
+const MAX_CANDIDATES = 20;
+
+const SearchSchema = z.object({
+  esearchresult: z.object({
+    count: z.string().regex(/^\d+$/),
+    idlist: z.array(z.string()),
+    querytranslation: z.string().default(''),
+    translationstack: z
+      .array(z.union([z.string(), z.object({ term: z.string(), count: z.string() })]))
+      .default([]),
+    errorlist: z.object({ phrasesnotfound: z.array(z.string()).default([]) }).optional(),
+    warninglist: z
+      .object({
+        quotedphrasesnotfound: z.array(z.string()).default([]),
+        outputmessages: z.array(z.string()).default([]),
+      })
+      .optional(),
+  }),
+});
+
+const SummariesSchema = z.object({ result: z.record(z.string(), z.unknown()) });
+
+/** A record E-utilities has no summary of, inside a `200`: unassigned, private, or deleted. */
+const NoSummarySchema = z.object({ error: z.literal('cannot get document summary') });
+
+const text = z.string().optional();
+const SummarySchema = z.object({
+  error: z.undefined().optional(),
+  accession: z.string(),
+  title: z.string(),
+  summary: text,
+  taxon: text,
+  gdstype: text,
+  ptechtype: text,
+  gpl: text,
+  gse: text,
+  gds: text,
+  pdat: text,
+  suppfile: text,
+  /** An empty string on a sample. */
+  n_samples: z.union([z.number(), z.string()]).optional(),
+  pubmedids: z.array(z.string()).optional(),
+  bioproject: text,
+  geo2r: text,
+  extrelations: z
+    .array(z.object({ relationtype: z.string(), targetobject: z.string() }))
+    .optional(),
+});
+
+const LinksSchema = z.object({
+  linksets: z.array(
+    z.object({
+      ERROR: z.undefined().optional(),
+      linksetdbs: z.array(z.object({ links: z.array(z.string()) })).optional(),
+    }),
+  ),
+});
+
+/** Builds the search service. It keeps the summaries it has read: the tools for one study ask for the same few. */
+export function createEntrezService(): EntrezService {
+  const kept = new ExpiringCache<EntrezSummary>({ maxAgeMs: 15 * 60 * 1000, maxEntries: 10_000 });
+
+  const service: EntrezService = {
+    /** At most 10,000 UIDs a call, newest release first. */
+    async search(term, { offset, limit }, ctx) {
+      const params = { db: 'gds', term, retstart: String(offset), retmax: String(limit) };
+      const { esearchresult } = await getServices().http.eutils(
+        'esearch',
+        params,
+        SearchSchema,
+        ctx,
+      );
+      const { count, idlist, querytranslation, translationstack } = esearchresult;
+      const { errorlist, warninglist } = esearchresult;
+      if (warninglist?.outputmessages.includes('Invalid range operand')) {
+        throw validationError(
+          'Entrez could not read a range in query, so nothing was searched. Write the lower value first: 2020/01/01:2020/12/31[PDAT].',
+          { reason: 'empty_range' },
+        );
+      }
+      const total = Number(count);
+      if (idlist.length === 0 && Math.min(limit, total - offset) > 0) {
+        throw unrecognizedAnswer(EUTILS_HOST);
+      }
+      return {
+        total,
+        uids: idlist,
+        read: querytranslation,
+        termCounts: readTermCounts(translationstack),
+        notFound: [
+          ...(errorlist?.phrasesnotfound ?? []),
+          ...(warninglist?.quotedphrasesnotfound ?? []),
+        ],
+      };
+    },
+
+    async summaries(uids, ctx) {
+      const found = new Map(
+        uids.flatMap((uid) => {
+          const summary = kept.get(uid);
+          return summary ? [[uid, summary] as const] : [];
+        }),
+      );
+      const unread = [...new Set(uids)].filter((uid) => !found.has(uid));
+      const batches = Array.from({ length: Math.ceil(unread.length / SUMMARY_BATCH) }, (_, index) =>
+        unread.slice(index * SUMMARY_BATCH, (index + 1) * SUMMARY_BATCH),
+      );
+      const read = await Promise.all(batches.map((batch) => readSummaries(batch, ctx)));
+      for (const summary of read.flat()) {
+        kept.set(summary.uid, summary);
+        found.set(summary.uid, summary);
+      }
+      // In the order asked for, which is the order of the search.
+      return new Map(
+        uids.flatMap((uid) => {
+          const summary = found.get(uid);
+          return summary ? [[uid, summary] as const] : [];
+        }),
+      );
+    },
+
+    async studiesForPaper(publication, ctx) {
+      const { pmid, doi } = readPublication(publication);
+      const pmids = pmid ? [pmid] : doi ? await pmidsOfDoi(doi, ctx) : [];
+      const [first] = pmids;
+      return {
+        ...(first && { pmid: first }),
+        ...(doi && { doi }),
+        accessions: first ? await studiesOfPmids(pmids, ctx) : [],
+      };
+    },
+
+    /** Fails with `unknown_platform` or `ambiguous_platform`. An accession is not looked up. */
+    async platform(nameOrAccession, organism, ctx) {
+      const accession = parseAccession(nameOrAccession);
+      if (accession?.kind === 'GPL') return accession.id;
+
+      const query = buildPlatformQuery(nameOrAccession, organism);
+      const all = { offset: 0, limit: MAX_PLATFORMS_READ };
+      const answer = await service.search(query.term, all, ctx);
+      if (answer.total === 0) {
+        const { phrases } = readMisses(query, answer);
+        const cause =
+          organism && phrases.includes(taxon(organism))
+            ? `Entrez knows no organism "${organism}", so platform "${nameOrAccession}" was not found.`
+            : `No GEO platform${organism ? ` for ${organism}` : ''} has every word of "${nameOrAccession}" in its title.`;
+        throw validationError(cause, { reason: 'unknown_platform' });
+      }
+
+      let { uids } = answer;
+      const readAll = uids.length === answer.total;
+      for (const minSamples of readAll ? [] : [10_000, 1_000, 100, 10, 0]) {
+        const { term } = buildPlatformQuery(nameOrAccession, organism, minSamples);
+        const larger = await service.search(term, all, ctx);
+        ({ uids } = larger);
+        if (larger.total >= MAX_CANDIDATES) break;
+      }
+      const platforms = [...(await service.summaries(uids, ctx)).values()].sort(
+        (a, b) => (b.sampleCount ?? 0) - (a.sampleCount ?? 0),
+      );
+      const [only] = platforms;
+      if (only && answer.total === 1) return only.accession;
+
+      const named = platforms.filter((platform) => isNamed(platform, nameOrAccession));
+      const match = choosePlatform(named, nameOrAccession, readAll);
+      if (match) return match.accession;
+      const isAllNamed = readAll && named.length > 0;
+      throw ambiguousPlatform(
+        nameOrAccession,
+        isAllNamed ? named : platforms,
+        isAllNamed ? named.length : answer.total,
+      );
+    },
+  };
+  return service;
+}
+
+/**
+ * The counts of each filter from Entrez's stack, where an operator follows the two parts it joins. The terms of an
+ * `OR` are alternatives of one filter, `cornea` and the MeSH term Entrez adds to it. What `NOT` takes away is no
+ * filter to meet, and Entrez counts both ends of a range as 0.
+ */
+function readTermCounts(stack: (string | { term: string; count: string })[]): TermCount[][] {
+  const parts: TermCount[][][] = [];
+  const operators = new Map<string, (left: TermCount[][], right: TermCount[][]) => TermCount[][]>([
+    ['AND', (left, right) => [...left, ...right]],
+    ['OR', (left, right) => [[...left, ...right].flat()]],
+    ['NOT', (left) => left],
+    ['RANGE', () => []],
+  ]);
+  for (const entry of stack) {
+    if (typeof entry !== 'string') {
+      parts.push([[{ term: entry.term, count: Number(entry.count) }]]);
+      continue;
+    }
+    const join = operators.get(entry);
+    if (!join) continue;
+    const right = parts.pop() ?? [];
+    parts.push(join(parts.pop() ?? [], right));
+  }
+  return parts.flat().filter((filter) => filter.length > 0);
+}
+
+async function readSummaries(uids: string[], ctx: Context): Promise<EntrezSummary[]> {
+  const params = { db: 'gds', id: uids.join(',') };
+  const { result } = await getServices().http.eutils('esummary', params, SummariesSchema, ctx);
+  return uids.flatMap((uid) => {
+    const record = result[uid];
+    if (NoSummarySchema.safeParse(record).success) return [];
+    const parsed = SummarySchema.safeParse(record);
+    if (!parsed.success) throw unrecognizedAnswer(EUTILS_HOST, parsed.error);
+    return [toSummary(uid, parsed.data)];
+  });
+}
+
+function toSummary(uid: string, record: z.infer<typeof SummarySchema>): EntrezSummary {
+  const list = (value: string | undefined, separator = ';') =>
+    (value ?? '')
+      .split(separator)
+      .map((member) => member.trim())
+      .filter(Boolean);
+  const accessions = (prefix: string, numbers: string | undefined) =>
+    list(numbers).map((number) => `${prefix}${number}`);
+
+  const { bioproject, n_samples: samples, ptechtype, summary } = record;
+  const date = isoDate(record.pdat ?? '');
+  // The same relation names an SRP on a study.
+  const srx = record.extrelations?.find(({ targetobject }) => /^[SED]RX\d+$/.test(targetobject));
+  const hasCount = samples !== undefined && /^\d+$/.test(String(samples));
+  return {
+    uid,
+    accession: record.accession,
+    title: record.title,
+    ...(summary && { summary: removeEmails(summary) }),
+    organisms: list(record.taxon),
+    studyTypes: list(record.gdstype),
+    platforms: accessions('GPL', record.gpl),
+    studies: accessions('GSE', record.gse),
+    curatedDataSets: accessions('GDS', record.gds),
+    ...(date && { date }),
+    fileTypes: list(record.suppfile, ','),
+    ...(hasCount && { sampleCount: Number(samples) }),
+    pmids: record.pubmedids ?? [],
+    ...(bioproject && { bioproject }),
+    geo2r: record.geo2r === 'yes',
+    ...(srx && { srx: srx.targetobject }),
+    ...(ptechtype && { technology: ptechtype }),
+  };
+}
+
+/** A PMID or a DOI from input text, bare or in a URL of PubMed or doi.org. Fails with `invalid_publication`. */
+function readPublication(publication: string): { pmid?: string; doi?: string } {
+  const typed = plainText(publication);
+  const pmid =
+    /^(?:pmid:? ?)?0*([1-9]\d{0,8})$/i.exec(typed)?.[1] ??
+    /^(?:https?:\/\/)?(?:www\.)?(?:pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov\/pubmed)\/0*([1-9]\d{0,8})(?:[/?#]|$)/i.exec(
+      typed,
+    )?.[1];
+  if (pmid) return { pmid };
+
+  const [, url, rest] =
+    /^(?:doi:? ?)?((?:https?:\/\/)?(?:dx\.)?doi\.org\/)?(10\.\d{4,9}(?:\/|%2F)\S+)$/i.exec(typed) ??
+    [];
+  const doi = (url ? decodedPath(rest) : rest)?.replace(/[.,;]+$/, '');
+  if (doi?.includes('/')) return { doi };
+  throw validationError(`"${publication}" is not a PMID, a DOI, or a doi.org URL.`, {
+    reason: 'invalid_publication',
+  });
+}
+
+/** The end of a URL without its query and fragment, percent-decoded. `undefined` when the encoding is broken. */
+function decodedPath(path = ''): string | undefined {
+  try {
+    return decodeURIComponent(path.replace(/[?#].*$/, ''));
+  } catch {
+    return;
+  }
+}
+
+async function pmidsOfDoi(doi: string, ctx: Context): Promise<string[]> {
+  const params = { db: 'pubmed', term: `${quoted(doi)}[doi]` };
+  const { esearchresult } = await getServices().http.eutils('esearch', params, SearchSchema, ctx);
+  return esearchresult.idlist;
+}
+
+async function studiesOfPmids(pmids: string[], ctx: Context): Promise<string[]> {
+  const params = { dbfrom: 'pubmed', db: 'gds', id: pmids.join(',') };
+  const { linksets } = await getServices().http.eutils('elink', params, LinksSchema, ctx);
+  const uids = linksets.flatMap(({ linksetdbs = [] }) => linksetdbs.flatMap(({ links }) => links));
+  return [...new Set(uids.filter(isStudyUid).map(studyOfUid))];
+}
+
+/**
+ * Whether a platform's title is `name`, with or without what comes around a maker's own name: a code in brackets
+ * before it, and the platform's organisms in parentheses after it. Other parentheses tell versions apart.
+ */
+function isNamed({ title, organisms }: EntrezSummary, name: string): boolean {
+  const wanted = plainText(name).toLowerCase();
+  const plain = plainText(title);
+  const inParentheses = /\((.*)\)$/.exec(plain)?.[1] ?? '';
+  const isOrganism = organisms.some((organism) => inParentheses.includes(plainText(organism)));
+  const forms = [plain, ...(isOrganism ? [plain.replace(/ *\(.*\)$/, '')] : [])];
+  return forms.some((form) =>
+    [form, form.replace(/^\[[^\]]*\] */, '')].some((variant) => variant.toLowerCase() === wanted),
+  );
+}
+
+/**
+ * The one platform a name means among those titled so. GEO has a platform for each mix of organisms a sequencer was
+ * used on, and some again in another letter case or under the same title without samples. So a whole title comes
+ * first, then a platform with one organism, then the same letter case, then one that has samples. When titles went
+ * unread, only a whole title decides.
+ */
+function choosePlatform(
+  named: EntrezSummary[],
+  name: string,
+  readAll: boolean,
+): EntrezSummary | undefined {
+  const wanted = plainText(name);
+  const whole = named.filter(({ title }) => title.trim() === wanted);
+  if (whole.length === 1) return whole[0];
+  if (!readAll) return;
+
+  let candidates = named;
+  const preferences: ((platform: EntrezSummary) => boolean)[] = [
+    ({ title }) => plainText(title).toLowerCase() === wanted.toLowerCase(),
+    ({ organisms }) => organisms.length === 1,
+    ({ title }) => title.includes(wanted),
+    ({ sampleCount = 0 }) => sampleCount > 0,
+  ];
+  for (const isPreferred of preferences) {
+    const preferred = candidates.filter(isPreferred);
+    if (preferred.length > 0) candidates = preferred;
+  }
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+function ambiguousPlatform(name: string, platforms: EntrezSummary[], total: number): Error {
+  const candidates = platforms
+    .slice(0, MAX_CANDIDATES)
+    .map(({ accession, title, sampleCount }) => ({
+      accession,
+      title,
+      ...(sampleCount !== undefined && { sampleCount }),
+    }));
+  const lines = candidates.map(({ accession, title, sampleCount }) => {
+    const samples = sampleCount === undefined ? '' : `, ${sampleCount} samples`;
+    return `${accession} ${title}${samples}`;
+  });
+  const shown = total > candidates.length ? `The ${candidates.length} with the most samples: ` : '';
+  return validationError(`"${name}" matches ${total} GEO platforms. ${shown}${lines.join('; ')}.`, {
+    reason: 'ambiguous_platform',
+    total,
+    candidates,
+  });
+}

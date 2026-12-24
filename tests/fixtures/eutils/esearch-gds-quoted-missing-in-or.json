@@ -1,0 +1,36 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "58752",
+  "retmax": "0",
+  "retstart": "0",
+  "idlist": [],
+  "translationset": [],
+  "translationstack": [
+   {
+    "term": "gsm[ETYP]",
+    "field": "ETYP",
+    "count": "8918159",
+    "explode": "N"
+   },
+   {
+    "term": "\"tissue: kidney\"[ATTR]",
+    "field": "ATTR",
+    "count": "61736",
+    "explode": "N"
+   },
+   "AND"
+  ],
+  "querytranslation": "gsm[ETYP] AND \"tissue: kidney\"[ATTR]",
+  "warninglist": {
+   "phrasesignored": [],
+   "quotedphrasesnotfound": [
+    "\"tissue: kidneyzzz\"[ATTR]"
+   ],
+   "outputmessages": []
+  }
+ }
+}

@@ -1,0 +1,221 @@
+{
+ "header": {
+  "type": "esummary",
+  "version": "0.3"
+ },
+ "result": {
+  "200165477": {
+   "uid": "200165477",
+   "accession": "GSE165477",
+   "gds": "",
+   "title": "Single cell sequencing of whole eye organoids to identify ocular cell susceptible to infection with SARS-CoV2 and the viral response in infected cells",
+   "summary": "We diffrenciated organoid cultures reprecenting ocular cell, from human pluipotent stem cells (hPSCs). The organoids were grown following a protocol for self-formed ectodermal autonomous multizone (SEAM) where the different orcular cells will form in concentric circles (zone) representing surface ectoderm, cornea, RPE, neural progenitors, dorsal optic cup and periocular mesenchyme.   We use this eye organoid to investigate whether the ocular surface is sucessable to infection with SARC-CoV-2. We show that a sup-group of cells get readerly infected after expositor to the virus through the media, at 1MOI for 24hours. We identify this cells population as limbal/corneal cells.  By anchoring the data from the infected SEAM culture to a not-infected SEAM culture we investigated the cellular response to infection. We find that both a NFkB and a interferon response is mounted, and interestingly the Interferon pathway genes are suppressed in the infected cells compared to the nearest neighbor clusters while the NFkB pathway is more highly expressed in the infected cell compared to neighbor cells.",
+   "gpl": "24676",
+   "gse": "165477",
+   "taxon": "Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2021/01/26",
+   "suppfile": "HTML, MTX, RDS, TSV",
+   "samples": [
+    {
+     "accession": "GSM5034379",
+     "title": "SEAM-Control"
+    },
+    {
+     "accession": "GSM5034380",
+     "title": "SEAM-Infected"
+    }
+   ],
+   "relations": [],
+   "extrelations": [
+    {
+     "relationtype": "SRA",
+     "targetobject": "SRP303188",
+     "targetftplink": "ftp://ftp-trace.ncbi.nlm.nih.gov/sra/sra-instant/reads/ByStudy/sra/SRP/SRP303/SRP303188/"
+    }
+   ],
+   "n_samples": 2,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "34022129"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE165nnn/GSE165477/",
+   "geo2r": "no",
+   "bioproject": "PRJNA694670"
+  },
+  "200318266": {
+   "uid": "200318266",
+   "accession": "GSE318266",
+   "gds": "",
+   "title": "Development of an investigational epigenetic silencer therapy to transcriptionally inactivate viral DNA in chronic hepatitis B",
+   "summary": "This SuperSeries is composed of the SubSeries listed below.",
+   "gpl": "36600;34256;30173;34284;19647;15520;30172",
+   "gse": "318266",
+   "taxon": "Hepatitis B virus; Homo sapiens; Mus musculus; Macaca fascicularis",
+   "entrytype": "GSE",
+   "gdstype": "Expression profiling by high throughput sequencing; Methylation profiling by high throughput sequencing; Other",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/06/28",
+   "suppfile": "BEDGRAPH, COV, RESULTS, TXT",
+   "samples": [
+    {
+     "accession": "GSM9509319",
+     "title": "HBV HCMS, HepG2.2.15, Mock-treatment, 3"
+    },
+    {
+     "accession": "GSM9509282",
+     "title": "Whole Genome Methylseq, HAdCC Donor1, Untreated, 3"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 798,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "42768130"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE318nnn/GSE318266/",
+   "geo2r": "no",
+   "bioproject": "PRJNA1418372"
+  },
+  "200319073": {
+   "uid": "200319073",
+   "accession": "GSE319073",
+   "gds": "",
+   "title": "Development of an investigational epigenetic silencer therapy to transcriptionally inactivate viral DNA in chronic hepatitis B [HBVMethylseq]",
+   "summary": "Approved chronic hepatitis B (CHB) therapies rarely result in functional cure, as they fail to permanently silence all transcriptionally active hepatitis B virus (HBV) DNA. CRMA-1001 employs an optimized epigenetic silencer that represses viral transcription through targeted deposition of DNA methylation on episomal and integrated HBV DNAs. In HBV mouse models, a single dose of CRMA-1001 produced >3 log10 reductions in viral biomarkers, which correlated with de novo methylation of HBV DNA. Three doses resulted in up to 90% of animals with undetectable hepatitis B surface antigen (HBsAg) and HBV DNA by 6 months post-treatment. In non-human primates, CRMA-1001 induced transient liver transaminase elevations only at the highest dose tested. Expression and DNA methylation profiling revealed no detectable unintended targets in the human genome. These findings support the initiation of clinical development of CRMA-1001 as a finite treatment course with the potential for functional cure in individuals living with CHB.",
+   "gpl": "30173;36600;15520;30172",
+   "gse": "319073",
+   "taxon": "Mus musculus; Hepatitis B virus; Homo sapiens",
+   "entrytype": "GSE",
+   "gdstype": "Methylation profiling by high throughput sequencing",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/06/28",
+   "suppfile": "BEDGRAPH, TXT",
+   "samples": [
+    {
+     "accession": "GSM9509336",
+     "title": "HBV HCMS, Tg-HBV-Mouse Liver, HBV-EE4000 1.0  mg/kg, 5"
+    },
+    {
+     "accession": "GSM9509353",
+     "title": "HBV HCMS, cccDNA, Mock-treatment, 3"
+    }
+   ],
+   "relations": [],
+   "extrelations": [],
+   "n_samples": 52,
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [
+    "42768130"
+   ],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/series/GSE319nnn/GSE319073/",
+   "geo2r": "no",
+   "bioproject": "PRJNA1422058"
+  },
+  "309509346": {
+   "uid": "309509346",
+   "accession": "GSM9509346",
+   "gds": "",
+   "title": "HBV HCMS, Tg-HBV-Mouse Liver, Vehicle, 5",
+   "summary": "Liver",
+   "gpl": "30172",
+   "gse": "318266;319073",
+   "taxon": "Mus musculus",
+   "entrytype": "GSM",
+   "gdstype": "",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/06/28",
+   "suppfile": "BEDGRAPH, TXT",
+   "samples": [],
+   "relations": [],
+   "extrelations": [
+    {
+     "relationtype": "SRA",
+     "targetobject": "SRX32124899",
+     "targetftplink": "ftp://ftp-trace.ncbi.nlm.nih.gov/sra/sra-instant/reads/ByExp/sra/SRX/SRX321/SRX32124899/"
+    }
+   ],
+   "n_samples": "",
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM9509nnn/GSM9509346/",
+   "geo2r": "",
+   "bioproject": ""
+  },
+  "309509347": {
+   "uid": "309509347",
+   "accession": "GSM9509347",
+   "gds": "",
+   "title": "HBV HCMS, Tg-HBV-Mouse Liver, Vehicle, 6",
+   "summary": "Liver",
+   "gpl": "30172",
+   "gse": "318266;319073",
+   "taxon": "Mus musculus",
+   "entrytype": "GSM",
+   "gdstype": "",
+   "ptechtype": "",
+   "valtype": "",
+   "ssinfo": "",
+   "subsetinfo": "",
+   "pdat": "2026/06/28",
+   "suppfile": "BEDGRAPH, TXT",
+   "samples": [],
+   "relations": [],
+   "extrelations": [
+    {
+     "relationtype": "SRA",
+     "targetobject": "SRX32124900",
+     "targetftplink": "ftp://ftp-trace.ncbi.nlm.nih.gov/sra/sra-instant/reads/ByExp/sra/SRX/SRX321/SRX32124900/"
+    }
+   ],
+   "n_samples": "",
+   "seriestitle": "",
+   "platformtitle": "",
+   "platformtaxa": "",
+   "samplestaxa": "",
+   "pubmedids": [],
+   "projects": [],
+   "ftplink": "ftp://ftp.ncbi.nlm.nih.gov/geo/samples/GSM9509nnn/GSM9509347/",
+   "geo2r": "",
+   "bioproject": ""
+  },
+  "uids": [
+   "200165477",
+   "200318266",
+   "200319073",
+   "309509347",
+   "309509346"
+  ]
+ }
+}

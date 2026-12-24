@@ -32,6 +32,21 @@
     "streamable-http",
     "cyanheads"
   ],
+  "userConfig": {
+    "ncbi_api_key": {
+      "type": "string",
+      "title": "NCBI API Key",
+      "description": "Optional NCBI API key. Raises NCBI's request limit from 3 to 10 a second for searches. Create one in the settings of an NCBI account.",
+      "sensitive": true,
+      "default": ""
+    },
+    "ncbi_admin_email": {
+      "type": "string",
+      "title": "NCBI Admin Email",
+      "description": "Optional contact address sent to NCBI's search service with each request. No address is sent without it.",
+      "default": ""
+    }
+  },
   "mcpServers": {
     "ncbi-geo-mcp-server": {
       "command": "npx",
@@ -40,7 +55,9 @@
         "@cyanheads/ncbi-geo-mcp-server"
       ],
       "env": {
-        "MCP_TRANSPORT_TYPE": "stdio"
+        "MCP_TRANSPORT_TYPE": "stdio",
+        "NCBI_API_KEY": "${user_config.ncbi_api_key}",
+        "NCBI_ADMIN_EMAIL": "${user_config.ncbi_admin_email}"
       }
     }
   }

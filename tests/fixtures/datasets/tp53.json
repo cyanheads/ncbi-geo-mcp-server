@@ -1,0 +1,20 @@
+{
+  "reports": [
+    {
+      "gene": {
+        "gene_id": "7157",
+        "symbol": "TP53",
+        "description": "tumor protein p53",
+        "tax_id": "9606",
+        "taxname": "Homo sapiens",
+        "common_name": "human",
+        "type": "PROTEIN_CODING",
+        "chromosomes": ["17"],
+        "ensembl_gene_ids": ["ENSG00000141510"],
+        "synonyms": ["P53", "BCC7", "LFS1", "BMFS5", "TRP53"]
+      },
+      "query": ["TP53"]
+    }
+  ],
+  "total_count": 1
+}

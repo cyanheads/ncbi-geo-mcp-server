@@ -1,0 +1,48 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "0",
+  "retmax": "0",
+  "retstart": "0",
+  "idlist": [],
+  "translationset": [
+   {
+    "from": "axolotl[ORGN]",
+    "to": "\"Ambystoma mexicanum\"[Organism]"
+   }
+  ],
+  "translationstack": [
+   {
+    "term": "gsm[ETYP]",
+    "field": "ETYP",
+    "count": "8918159",
+    "explode": "N"
+   },
+   {
+    "term": "\"Sex: female\"[ATTR]",
+    "field": "ATTR",
+    "count": "409413",
+    "explode": "N"
+   },
+   "AND",
+   {
+    "term": "\"tissue: kidney\"[ATTR]",
+    "field": "ATTR",
+    "count": "61736",
+    "explode": "N"
+   },
+   "AND",
+   {
+    "term": "\"Ambystoma mexicanum\"[Organism]",
+    "field": "Organism",
+    "count": "5831",
+    "explode": "Y"
+   },
+   "AND"
+  ],
+  "querytranslation": "gsm[ETYP] AND \"Sex: female\"[ATTR] AND \"tissue: kidney\"[ATTR] AND \"Ambystoma mexicanum\"[Organism]"
+ }
+}

@@ -1,0 +1,28 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "0",
+  "retmax": "0",
+  "retstart": "0",
+  "idlist": [],
+  "translationset": [
+   {
+    "from": "human[ORGN]",
+    "to": "\"Homo sapiens\"[Organism]"
+   }
+  ],
+  "querytranslation": "gsm[ETYP] AND \"tissue: kidneyzzz\"[ATTR] AND human[ORGN]",
+  "warninglist": {
+   "phrasesignored": [],
+   "quotedphrasesnotfound": [
+    "\"tissue: kidneyzzz\"[ATTR]"
+   ],
+   "outputmessages": [
+    "No items found."
+   ]
+  }
+ }
+}

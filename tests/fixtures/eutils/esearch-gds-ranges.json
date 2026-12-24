@@ -1,0 +1,56 @@
+{
+ "header": {
+  "type": "esearch",
+  "version": "0.3"
+ },
+ "esearchresult": {
+  "count": "899",
+  "retmax": "3",
+  "retstart": "0",
+  "idlist": [
+   "200144580",
+   "200144574",
+   "200144573"
+  ],
+  "translationset": [],
+  "translationstack": [
+   {
+    "term": "gse[ETYP]",
+    "field": "ETYP",
+    "count": "304179",
+    "explode": "N"
+   },
+   {
+    "term": "\"2020/01/01\"[PDAT]",
+    "field": "PDAT",
+    "count": "0",
+    "explode": "N"
+   },
+   {
+    "term": "\"2020/01/31\"[PDAT]",
+    "field": "PDAT",
+    "count": "0",
+    "explode": "N"
+   },
+   "RANGE",
+   "GROUP",
+   "AND",
+   {
+    "term": "\"10\"[n_samples]",
+    "field": "n_samples",
+    "count": "0",
+    "explode": "N"
+   },
+   {
+    "term": "\"100000\"[n_samples]",
+    "field": "n_samples",
+    "count": "0",
+    "explode": "N"
+   },
+   "RANGE",
+   "GROUP",
+   "AND"
+  ],
+  "querytranslation": "gse[ETYP] AND (\"2020/01/01\"[PDAT] : \"2020/01/31\"[PDAT]) AND (\"10\"[n_samples] : \"100000\"[n_samples])"
+ }
+}
