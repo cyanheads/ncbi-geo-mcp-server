@@ -1,0 +1,47 @@
+{
+  "name": "ncbi-geo-mcp-server",
+  "version": "0.1.0",
+  "description": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
+  "author": {
+    "name": "cyanheads",
+    "email": "casey@caseyjhand.com",
+    "url": "https://github.com/cyanheads"
+  },
+  "homepage": "https://github.com/cyanheads/ncbi-geo-mcp-server#readme",
+  "repository": "https://github.com/cyanheads/ncbi-geo-mcp-server",
+  "license": "Apache-2.0",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "ai-tools",
+    "ncbi",
+    "ncbi-geo",
+    "gene-expression-omnibus",
+    "gene-expression",
+    "functional-genomics",
+    "rna-seq",
+    "microarray",
+    "transcriptomics",
+    "bioinformatics",
+    "typescript",
+    "bun",
+    "stdio",
+    "streamable-http",
+    "cyanheads"
+  ],
+  "mcpServers": "./.codex-plugin/mcp.json",
+  "interface": {
+    "displayName": "ncbi-geo-mcp-server",
+    "shortDescription": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
+    "longDescription": "Search the NCBI Gene Expression Omnibus for functional-genomics studies and samples, read what each study compared and which samples belong to which group, and get expression values by gene.",
+    "developerName": "cyanheads",
+    "category": "research",
+    "capabilities": [
+      "Read"
+    ],
+    "websiteURL": "https://github.com/cyanheads/ncbi-geo-mcp-server#readme",
+    "defaultPrompt": []
+  }
+}
