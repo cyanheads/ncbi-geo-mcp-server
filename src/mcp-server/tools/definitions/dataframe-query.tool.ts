@@ -42,7 +42,7 @@ function valueCell(value: unknown): Cell {
 
 export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
   description:
-    'Run one read-only SQL SELECT (DuckDB) over the tables on a canvas. Attribute columns are text, so use TRY_CAST(ch1_age AS DOUBLE) for numbers. COUNT and other 64-bit integers come back as strings. When truncated is true, add ORDER BY with LIMIT and OFFSET to read on.',
+    'Run one read-only SQL SELECT (DuckDB) over the tables on a canvas. Attribute columns are text, so use TRY_CAST(ch1_age AS DOUBLE) for numbers; a value such as 56 years becomes NULL and drops out of an average without a warning. COUNT and other 64-bit integers come back as strings. When truncated is true, add ORDER BY with LIMIT and OFFSET to read on.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 
   errors: [
@@ -229,6 +229,11 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
       notices.add(
         'The query returned no rows. Text is compared as written, case included; SELECT DISTINCT on a column lists its values.',
       );
+      if (/\btry_cast\b/i.test(input.sql)) {
+        notices.add(
+          "TRY_CAST gives NULL for a value with other text in it, and no comparison keeps a NULL. For values such as 61 years, take the number out first: TRY_CAST(regexp_extract(ch1_age, '[0-9.]+') AS DOUBLE).",
+        );
+      }
     }
     notices.write(ctx);
     return {

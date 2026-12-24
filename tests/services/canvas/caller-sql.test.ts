@@ -89,13 +89,14 @@ async function refusal(sql: string, rowLimit?: number): Promise<McpError> {
 const nested = (times: number, select: string, from: string) =>
   Array.from({ length: times }).reduce<string>((sql) => `(SELECT ${select} FROM ${sql})`, from);
 
-const ONE = '(SELECT gene AS x FROM long LIMIT 1)';
-const WHOLE = "(SELECT list(value) AS l, string_agg(gene, ',') AS s, 1 AS n FROM long)";
+const EACH = '(SELECT gene AS x FROM long)';
+/** A list and a text of 40,000 items, in one row. */
+const WHOLE = "(SELECT list(value) AS l, string_agg(gene, ',') AS s, 1 AS n FROM long, samples)";
 
-describe('SQL that builds long texts or lists from one row', () => {
+describe('SQL that builds long texts or lists on many rows', () => {
   it.each([
-    ['a text joined to itself', `SELECT x FROM ${nested(14, 'x || x AS x', ONE)}`],
-    ['the same with concat', `SELECT x FROM ${nested(14, 'concat(x, x) AS x', ONE)}`],
+    ['a text joined to itself', `SELECT x FROM ${nested(14, 'x || x AS x', EACH)}`],
+    ['the same with concat', `SELECT x FROM ${nested(14, 'concat(x, x) AS x', EACH)}`],
     [
       'the same over earlier aliases',
       `SELECT gene AS a0, ${Array.from({ length: 14 }, (_, k) => `a${k} || a${k} AS a${k + 1}`)} FROM long`,
@@ -106,34 +107,38 @@ describe('SQL that builds long texts or lists from one row', () => {
     ],
     [
       'the same with new names for the columns',
-      `SELECT x FROM ${Array.from({ length: 14 }).reduce<string>((sql) => `(SELECT y || y AS x FROM ${sql} AS q(y))`, ONE)}`,
+      `SELECT x FROM ${Array.from({ length: 14 }).reduce<string>((sql) => `(SELECT y || y AS x FROM ${sql} AS q(y))`, EACH)}`,
     ],
     [
       'a text put in place of its own letters',
-      `SELECT x FROM ${nested(4, "replace(x, 'E', x) AS x", ONE)}`,
+      `SELECT x FROM ${nested(4, "replace(x, 'E', x) AS x", EACH)}`,
     ],
     [
       'the same with a pattern',
-      `SELECT x FROM ${nested(4, "regexp_replace(x, '.', x, 'g') AS x", ONE)}`,
+      `SELECT x FROM ${nested(4, "regexp_replace(x, '.', x, 'g') AS x", EACH)}`,
     ],
+    ['a long text repeated', 'SELECT repeat(repeat(description, 1000), 1000) AS t FROM samples'],
     [
       'a list joined to itself',
       `SELECT len(x) FROM ${nested(14, 'list_concat(x, x) AS x', '(SELECT [value] AS x FROM long)')}`,
     ],
-    ['a struct of itself twice', `SELECT x FROM ${nested(14, "{'a': x, 'b': x} AS x", ONE)}`],
+    ['a struct of itself twice', `SELECT x FROM ${nested(14, "{'a': x, 'b': x} AS x", EACH)}`],
     [
       'a list that a lambda makes for each item',
-      'SELECT list_transform(l, lambda a: list_transform(l, lambda b: a * b)) FROM (SELECT list(value) AS l FROM long)',
+      `SELECT list_transform(l, lambda a: list_transform(l, lambda b: a * b)) FROM ${WHOLE}`,
     ],
     [
       'an item that a lambda puts in place of its own letters',
-      "SELECT list_transform([description], lambda a: replace(a, 'c', a)) FROM samples",
+      "SELECT list_transform([description], lambda a: replace(a, 'c', a)) FROM samples, long",
     ],
     [
       'a text written out many times',
-      `SELECT ${Array.from({ length: 60 }, () => "description || 'x'")} FROM samples`,
+      `SELECT ${Array.from({ length: 60 }, () => "description || 'x'")} FROM samples, long`,
     ],
-    ['a text over every column', "SELECT COLUMNS(*) || ' and more than that' FROM wide, samples"],
+    [
+      'a text over every column',
+      "SELECT COLUMNS(*) || ' and more than that' FROM wide, samples, long",
+    ],
   ])('is refused: %s', async (_what, sql) => {
     const { data, message } = await refusal(sql);
     expect(data).toMatchObject({
@@ -141,7 +146,7 @@ describe('SQL that builds long texts or lists from one row', () => {
       recovery: { hint: expect.stringContaining('GROUP BY') },
     });
     expect(message).toBe(
-      'This SQL builds texts or lists of more than 100,000 characters from one row.',
+      'This SQL builds texts or lists of more than 204,800,000 characters at once: DuckDB works on 2,048 rows at a time.',
     );
   });
 
@@ -155,8 +160,11 @@ describe('SQL that builds long texts or lists from one row', () => {
       'under another name',
       `SELECT max(len(t || gene)) FROM (SELECT * RENAME (s AS t) FROM ${WHOLE}), long`,
     ],
-    ['from a subquery', "SELECT gene || (SELECT string_agg(gene, ',') FROM long) FROM long"],
-    ['from a window', "SELECT len(upper(string_agg(gene, ',') OVER ())) FROM long"],
+    [
+      'from a subquery',
+      "SELECT gene || (SELECT string_agg(gene, ',') FROM long, samples) FROM long",
+    ],
+    ['from a window', "SELECT len(upper(string_agg(gene, ',') OVER ())) FROM long, samples"],
     [
       'split, and beside other rows',
       `SELECT max(len(upper(p))) FROM (SELECT unnest(string_split(s, ';')) AS p FROM ${WHOLE}), long`,
@@ -167,58 +175,14 @@ describe('SQL that builds long texts or lists from one row', () => {
 });
 
 describe('SQL that is long once it is written out', () => {
-  it.each([
-    [
-      'columns',
+  it('is refused over 100,000 columns', async () => {
+    const { data, message } = await refusal(
       `SELECT count(*) FROM ${nested(3, '*, *, *, *', 'wide')}`,
-      'Written out in full, this SQL has more than 100,000 columns.',
-    ],
-    [
-      'expressions',
-      `SELECT n FROM ${nested(16, 'n + n AS n', '(SELECT value AS n FROM long)')}`,
-      'Written out in full, this SQL has more than 50,000 expressions.',
-    ],
-    [
-      'the columns of a whole row',
-      'SELECT count(*) FROM (SELECT unnest(wide) FROM wide)',
-      'Written out in full, this SQL has more than 50,000 expressions.',
-    ],
-    [
-      'a summary of every column',
-      'SELECT * FROM (SUMMARIZE wide)',
-      'Written out in full, this SQL has more than 50,000 expressions.',
-    ],
-    [
-      'tables',
-      `WITH q0 AS (SELECT 1 AS n), ${Array.from({ length: 9 }, (_, k) => `q${k + 1} AS (SELECT a.n FROM q${k} a, q${k} b)`)} SELECT * FROM q9`,
-      'Written out in full, this SQL has more than 500 SELECTs and tables.',
-    ],
-    [
-      'a sum',
-      `SELECT ${Array.from({ length: 700 }, () => 'value').join('+')} FROM long`,
-      'This SQL has too many expressions inside one another.',
-    ],
-    [
-      'names of columns',
-      `SELECT * FROM ${nested(3, `COLUMNS('(.*)') AS '${'\\1'.repeat(90)}'`, '(SELECT gene FROM long)')}`,
-      'The column names of this SQL are too long.',
-    ],
-    [
-      'one name for every column',
-      `SELECT COLUMNS(*) AS '${'n'.repeat(5000)}' FROM wide`,
-      'The column names of this SQL are too long.',
-    ],
-    [
-      'the columns of a pivot',
-      `SELECT * FROM long PIVOT (sum(value) FOR gene IN (${Array.from({ length: 101 }, (_, k) => `'G${k}'`)}) gsm IN (${Array.from({ length: 100 }, (_, k) => `'S${k}'`)}))`,
-      'This PIVOT makes 10,100 columns, and one can make 10,000.',
-    ],
-  ])('is refused: %s', async (_what, sql, message) => {
-    const refused = await refusal(sql);
-    expect(refused.message).toBe(message);
-    expect(refused.data).toMatchObject({
+    );
+    expect(message).toBe('Written out in full, this SQL has more than 100,000 columns.');
+    expect(data).toMatchObject({
       reason: 'invalid_sql',
-      recovery: { hint: expect.any(String) },
+      recovery: { hint: 'Name the columns you need in place of *.' },
     });
   });
 
@@ -235,47 +199,37 @@ describe('SQL that is long once it is written out', () => {
   });
 });
 
-describe('a text compared character by character', () => {
+describe('a text column used as a number', () => {
   it.each([
-    ['levenshtein', 'levenshtein(a.description, b.description)'],
-    ['jaro_winkler_similarity', 'jaro_winkler_similarity(a.description, b.description)'],
-    ['~~', 'a.description LIKE b.description'],
-    ['~~*', 'a.description ILIKE b.description'],
-  ])('is refused for two long ones: %s', async (name, call) => {
-    const { data, message } = await refusal(`SELECT ${call} FROM samples a, samples b`);
-    expect(message).toBe(
-      `The operator or function ${name} compares texts of up to 3,000 and 3,000 characters here, and those two numbers multiplied can be 2,000,000 at most.`,
-    );
+    ['compared', 'SELECT gsm FROM samples WHERE title > 60'],
+    ['between two', 'SELECT gsm FROM samples WHERE title BETWEEN 60 AND 70'],
+    ['averaged', 'SELECT avg(title) FROM samples'],
+    ['added to', 'SELECT title + 1 FROM samples'],
+  ])('is refused with the conversion to use: %s', async (_what, sql) => {
+    const { data, message } = await refusal(sql);
     expect(data).toMatchObject({
       reason: 'invalid_sql',
-      recovery: { hint: expect.stringContaining('left(title, 200)') },
+      recovery: { hint: expect.stringContaining('TRY_CAST(ch1_age AS DOUBLE)') },
     });
+    expect(message).toContain('VARCHAR');
+    expect(message).not.toContain('^');
   });
 
-  it('works for short ones, and for long ones that are cut', async () => {
-    const { rows } = await run(
-      `SELECT levenshtein(a.title, b.title), levenshtein(left(a.description, 100), left(b.description, 100))
-      FROM samples a, samples b WHERE a.gsm = 'GSM1' AND b.gsm = 'GSM2'`,
-    );
-    expect(rows).toEqual([['1', '0']]);
+  it('keeps the line DuckDB quotes, without the pointer under it', async () => {
+    const { message } = await refusal('SELECT gsm FROM samples WHERE title > 60');
+    expect(message).toMatch(/\n\nLINE 1: SELECT gsm FROM samples WHERE title > 60$/);
   });
 
-  it.each(["'(a?){101}'", "'(a{11}){10}'", "'a{1,' || '900}'"])(
-    'is refused for a pattern that repeats often: %s',
-    async (pattern) => {
-      const { data, message } = await refusal(
-        `SELECT count(*) FROM long WHERE regexp_matches(gene, ${pattern})`,
-      );
-      expect(message).toContain('repeats more than 100 times');
-      expect(data).toMatchObject({ reason: 'invalid_sql' });
-    },
-  );
-
-  it('works for a pattern with a small count', async () => {
-    const sql = "SELECT count(*) FROM long WHERE regexp_matches(gene, '^GENE[0-9]{2}$')";
-    expect((await run(sql)).rows).toEqual([['1800']]);
+  it('is told from a column that is not there', async () => {
+    const { data } = await refusal('SELECT nope FROM samples');
+    expect(data).toMatchObject({ recovery: { hint: expect.stringContaining('column') } });
+    expect(JSON.stringify(data)).not.toContain('TRY_CAST');
   });
 });
+
+/** The length of a text whose every `x` was replaced with all of it, twice over. */
+const grown = (name: string) =>
+  `len(replace(replace(${name}, 'x', ${name}), 'x', ${name})) AS chars`;
 
 describe('ordinary SQL', () => {
   const STATISTICS = `
@@ -287,6 +241,37 @@ describe('ordinary SQL', () => {
     FROM c FULL JOIN t USING (gene) ORDER BY abs(score) DESC`;
 
   it.each<[string, string, number]>([
+    [
+      'a whole column beside each of a few samples',
+      "SELECT gsm, len(gsm || (SELECT string_agg(gene, ',') FROM long, samples)) AS n FROM samples",
+      20,
+    ],
+    [
+      'genes found in a text of all of them',
+      "SELECT gsm FROM samples WHERE NOT list_contains(string_split((SELECT string_agg(gene, ',') FROM long), ','), gsm)",
+      20,
+    ],
+    ['a row of 3,000 columns as JSON', 'SELECT to_json(w) FROM wide w', 1],
+    [
+      'long texts that hold themselves',
+      "SELECT len(replace(description, 'c', description)) AS n FROM samples",
+      20,
+    ],
+    [
+      'long texts compared with each other',
+      'SELECT jaro_winkler_similarity(a.description, b.description) AS s FROM samples a, samples b WHERE a.description LIKE b.description',
+      100,
+    ],
+    [
+      'a pattern with counts',
+      "SELECT DISTINCT gene FROM long WHERE regexp_matches(gene, '^(GENE){1}[0-9]{1,200}$')",
+      100,
+    ],
+    [
+      'sums inside sums',
+      `SELECT n FROM ${nested(16, 'n + n AS n', '(SELECT value AS n FROM long)')}`,
+      100,
+    ],
     ['a look at a table', 'SELECT * FROM samples LIMIT 5', 5],
     ['a summary', 'SUMMARIZE long', 3],
     [
@@ -389,17 +374,17 @@ describe('ordinary SQL', () => {
     const row = rowOf(Object.fromEntries(texts.map((name) => [name, 'x'.repeat(2000)])));
     await stage('notes', texts, [], [row]);
     for (const name of ['note0', 'note200']) {
-      const sql = `SELECT levenshtein(a.${name}, b.${name}) FROM notes a, notes b`;
-      expect((await refusal(sql)).message).toContain('up to 2,000 and 2,000 characters');
+      const { message } = await refusal(`SELECT ${grown(name)} FROM notes`);
+      expect(message).toContain('builds texts or lists');
     }
   });
 
   it('finds the longest text of a table that is staged again', async () => {
-    const pair = 'SELECT levenshtein(a.note, b.note) AS d FROM notes a, notes b';
+    const sql = `SELECT ${grown('note')} FROM notes`;
     await stage('notes', ['note'], [], [rowOf({ note: 'short' })]);
-    expect((await run(pair)).rows).toEqual([['0']]);
+    expect((await run(sql)).rows).toEqual([['5']]);
     await stage('notes', ['note'], [], [rowOf({ note: 'x'.repeat(2000) })]);
-    expect((await refusal(pair)).message).toContain('up to 2,000 and 2,000 characters');
+    expect((await refusal(sql)).message).toContain('builds texts or lists');
   });
 });
 

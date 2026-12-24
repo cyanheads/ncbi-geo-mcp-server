@@ -45,17 +45,14 @@ export const numberIn = (node: unknown): number =>
     ? Number(node.literal.text)
     : Number.NaN;
 
-/** The characters in a part of the parse tree: at least those of the name DuckDB makes of it. */
-export function textIn(tree: unknown): number {
-  const left: unknown[] = [tree];
-  let chars = 0;
-  while (left.length > 0) {
-    const value = left.pop();
-    if (typeof value === 'string') chars += value.length + 2;
-    else if (isNode(value)) for (const child of Object.values(value)) left.push(child);
-  }
-  return chars;
-}
+/** The text a constant holds, and `undefined` for anything else. */
+export const constantText = (node: unknown): string | undefined =>
+  isNode(node) &&
+  node.class === 'CONSTANT' &&
+  isNode(node.literal) &&
+  typeof node.literal.text === 'string'
+    ? node.literal.text
+    : undefined;
 
 /** The rows that LIMIT leaves, when a constant says how many. */
 export function limitOf({ modifiers }: Node): number {

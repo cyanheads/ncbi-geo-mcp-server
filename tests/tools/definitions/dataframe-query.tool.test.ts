@@ -181,7 +181,19 @@ describe('a result', () => {
     expect(data).toMatchObject({ columns: ['gsm', 'title'], rows: [], rowCount: 0 });
     expect(data.truncated).toBe(false);
     expect(data.notice).toContain('Text is compared as written, case included');
+    expect(data.notice).not.toContain('TRY_CAST');
     expect(text).toContain('Columns: gsm, title');
+  });
+
+  it('without rows after a TRY_CAST says that it may have made NULLs, and how to avoid them', async () => {
+    const years = "(SELECT ch1_age || ' years' AS age FROM gse1_samples WHERE ch1_age = '65')";
+    const none = await ask(`SELECT age FROM ${years} WHERE TRY_CAST(age AS DOUBLE) > 60`);
+    expect(none.data.rows).toEqual([]);
+    expect(none.data.notice).toContain('TRY_CAST gives NULL for a value with other text in it');
+    const found = await ask(
+      `SELECT age FROM ${years} WHERE TRY_CAST(regexp_extract(age, '[0-9.]+') AS DOUBLE) > 60`,
+    );
+    expect(found.data.rows).toEqual([{ age: '65 years' }]);
   });
 
   it('describes and summarizes a table', async () => {
@@ -398,10 +410,10 @@ describe('a statement that is refused', () => {
     ],
     ["SELECT 'a\0b'", 'invalid_sql', ValidationError, 'Fix the SQL the message names'],
     [
-      'SELECT 1; SELECT repeat(gsm, 2) FROM gse1_samples',
+      'SELECT 1; SELECT repeat(gsm, length(gsm)) FROM gse1_samples',
       'denied_function',
       ValidationError,
-      'staged',
+      'a constant number of times',
     ],
     [
       'SELECT array_agg(range) FROM range(100000000)',
@@ -458,18 +470,25 @@ describe('a statement that is refused', () => {
 describe('a function whose result is not in proportion to the data', () => {
   /** What the message offers in its place. */
   const REFUSED: [string, string][] = [
-    ["SELECT repeat('x', 3) AS t", ''],
-    ['SELECT "REPEAT"(\'x\', 3)', ''],
-    ["SELECT ('x').repeat(3)", ''],
-    ["SELECT main.repeat('x', 3)", ''],
-    ["WITH a AS (SELECT 1 AS n WHERE rpad('x', 9) = 'x') SELECT * FROM a", 'pads a short text'],
-    ["SELECT list_transform([1, 2], lambda x: lpad('a', x))", 'pads a short text'],
-    ["SELECT printf('%.2f', value) FROM gse1_gpl570", 'round(x, 1)'],
-    ["SELECT format('{:.2f}', value) FROM gse1_gpl570", 'round(x, 1)'],
-    ['SELECT unnest(range(3))', 'FROM range(1, 10) AS series(n)'],
-    ['SELECT gsm, generate_series(1, 3) FROM gse1_samples', 'FROM range(1, 10) AS series(n)'],
+    ["SELECT repeat('x', 1001) AS t", 'a constant number of times'],
+    ['SELECT "REPEAT"(\'x\', 1000000000)', 'a constant number of times'],
+    ["SELECT ('x').repeat(value::INT) FROM gse1_gpl570", 'a constant number of times'],
+    ["SELECT main.repeat('x', 1e9)", 'a constant number of times'],
+    [
+      "WITH a AS (SELECT 1 AS n WHERE rpad('x', 1001, ' ') = 'x') SELECT * FROM a",
+      "lpad(x, 2, '0')",
+    ],
+    ["SELECT list_transform([1, 2], lambda x: lpad('a', x, ' '))", "lpad(x, 2, '0')"],
+    ["SELECT printf('%10000d', 1)", "printf('%.2f', x)"],
+    ["SELECT printf('%*d', 100000, 1)", "printf('%.2f', x)"],
+    ["SELECT format('{:{}}', 1, 100000)", "format('{:.2f}', x)"],
+    ['SELECT format(title, 1) FROM gse1_samples', "format('{:.2f}', x)"],
+    ['SELECT unnest(range(10001))', 'unnest(range(0, 90, 10))'],
+    ['SELECT generate_series(1, 2, 0)', 'FROM range(1, 10) AS series(n)'],
+    ['SELECT range(length(title)) FROM gse1_samples', 'FROM range(1, 10) AS series(n)'],
     ['SELECT * FROM histogram_values(gse1_gpl570, value)', 'histogram works in the SELECT list'],
-    ["SELECT list_aggregate([1, 2], 'sum')", 'list_sum'],
+    ["SELECT list_aggregate([1, 2], 'approx_top_k', 5)", "list_aggregate(x, 'stddev_samp')"],
+    ['SELECT list_aggregate([1, 2], title) FROM gse1_samples', 'as a constant'],
     ['SELECT list_reduce([1, 2], lambda x, y: x + y)', 'list_sum'],
     ['SELECT approx_top_k(gsm, 3) FROM gse1_samples', 'GROUP BY'],
     ["SELECT * FROM query('SELECT 1')", ''],
@@ -494,6 +513,13 @@ describe('a function whose result is not in proportion to the data', () => {
       "SELECT histogram(gsm) AS h FROM gse1_samples WHERE gsm = 'GSM1'",
       [{ h: [{ key: 'GSM1', value: '1' }] }],
     ],
+    [
+      "SELECT printf('%.2f', 1.005e2) AS a, format('{}: {:.1f}', 'TP53', 2.25::DOUBLE) AS b, lpad('7', 2, '0') AS c, repeat('#', 3) AS d",
+      [{ a: '100.50', b: 'TP53: 2.2', c: '07', d: '###' }],
+    ],
+    ['SELECT unnest(range(-10, 20, 10)) AS bin', [{ bin: '-10' }, { bin: '0' }, { bin: '10' }]],
+    ['SELECT generate_series(1, 3) AS days', [{ days: ['1', '2', '3'] }]],
+    ["SELECT list_aggregate([1, 3], 'avg') AS mean", [{ mean: 2 }]],
     ['SELECT list_sum([1, 2]) AS n, list_median([1, 2, 9]) AS m', [{ n: '3', m: 2 }]],
     [
       "SELECT right(concat('00', 7), 2) AS pad, concat(round(12.345, 1), '%') AS share",

@@ -59,8 +59,24 @@ export function readSql(canvasId: string, query: SqlQuery, ctx: Context): Promis
     const reading = read(canvas, query, sizesOf, signal).finally(() => slot[Symbol.dispose]());
     return await untilAborted(reading, signal);
   }).catch((error: unknown) => {
-    throw shortened(error);
+    throw shortened(withTypeHint(error));
   });
+}
+
+/** How DuckDB ends the message about a text used as a number, or the reverse. */
+const TYPE_MISMATCH = /an explicit cast is required|need to add explicit type casts/;
+
+/** The line of `^` under the SQL that DuckDB quotes. */
+const POINTER = /\n *\^+$/;
+
+/** `error` without DuckDB's pointer line, and with the next step for a value of the wrong type, where the canvas's own hint is to look for another column. */
+function withTypeHint(error: unknown): unknown {
+  if (!(error instanceof McpError) || reasonOf(error) !== 'invalid_sql') return error;
+  const hint = TYPE_MISMATCH.test(error.message)
+    ? 'Convert the value to the type it is used as. Attribute columns are text: TRY_CAST(ch1_age AS DOUBLE) gives a number, or NULL for a value such as 56 years. CAST(x AS VARCHAR) gives text.'
+    : undefined;
+  const data = { ...error.data, ...(hint && { recovery: { hint } }) };
+  return new McpError(error.code, error.message.replace(POINTER, ''), data, { cause: error });
 }
 
 async function untilAborted<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {

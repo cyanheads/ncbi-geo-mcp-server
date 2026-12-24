@@ -5,25 +5,70 @@
 
 import { z } from '@cyanheads/mcp-ts-core';
 import { type McpError, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { argumentsOf, constantText, type Node, numberIn } from './sql-tree.js';
 
 interface Refusal {
   /** What does the same, as a whole sentence. */
   instead?: string;
   /** The one place where it is refused. Absent, it is refused everywhere. */
-  only?: 'as a table' | 'in an expression';
+  only?: Place;
+  /** Whether these arguments keep the result small, so that the call is not refused. */
+  unless?: (given: readonly Node[]) => boolean;
+}
+
+/** Characters that a constant can pad a text to, or times it can repeat one. */
+const MAX_LENGTH = 1_000;
+
+/** Items of a list that `range` makes from constants. */
+const MAX_SERIES_ITEMS = 10_000;
+
+const hasSmallLength = ([, length]: readonly Node[]): boolean => numberIn(length) <= MAX_LENGTH;
+
+function isShortSeries(given: readonly Node[]): boolean {
+  const [first = Number.NaN, last, step = 1] = given.map(numberIn);
+  const items = last === undefined ? first : (last - first) / step;
+  return Math.abs(items) <= MAX_SERIES_ITEMS;
+}
+
+/** A width comes from digits in the format, or through `*` or braces inside braces from another argument. */
+function hasPlainFormat([format]: readonly Node[]): boolean {
+  const text = constantText(format);
+  return text !== undefined && !/\d{5}|\*|\{[^}]*\{/.test(text);
+}
+
+function namesAllowedAggregate([, name]: readonly Node[]): boolean {
+  const aggregate = constantText(name)?.toLowerCase();
+  if (aggregate === undefined) return false;
+  const refusal = REFUSED.get(aggregate);
+  return !refusal || refusal.only === 'as a table';
 }
 
 const NO_OTHER: Refusal = {};
-const ROUNDED: Refusal = {
-  instead: "concat(round(x, 1), '%') makes the same text, and strftime formats a date.",
+const FORMATTED: Refusal = {
+  instead:
+    "Write the format as one constant with no width of five digits, as in printf('%.2f', x) or format('{:.2f}', x).",
+  unless: hasPlainFormat,
 };
-const PADDED: Refusal = { instead: "right(concat('00', x), 2) pads a short text." };
+const PADDED: Refusal = {
+  instead: "Pad to a constant length of at most 1,000, as in lpad(x, 2, '0').",
+  unless: hasSmallLength,
+};
+const REPEATED: Refusal = {
+  instead: 'Repeat a text a constant number of times, at most 1,000.',
+  unless: hasSmallLength,
+};
 const LIST_AGGREGATE: Refusal = {
   instead: 'list_sum, list_avg, list_min, list_max, and list_median take the list alone.',
 };
+const NAMED_AGGREGATE: Refusal = {
+  instead: "Name the aggregate as a constant, as in list_aggregate(x, 'stddev_samp').",
+  unless: namesAllowedAggregate,
+};
 const SERIES: Refusal = {
   only: 'in an expression',
-  instead: 'It works in place of a table, as in FROM range(1, 10) AS series(n).',
+  instead:
+    'Give constants that make at most 10,000 items, as in unnest(range(0, 90, 10)), or use it in place of a table, as in FROM range(1, 10) AS series(n).',
+  unless: isShortSeries,
 };
 const HISTOGRAM: Refusal = {
   only: 'as a table',
@@ -38,16 +83,16 @@ const REFUSED: ReadonlyMap<string, Refusal> = new Map([
   ['bitstring', NO_OTHER],
   ['bitstring_agg', NO_OTHER],
   ['equi_width_bins', NO_OTHER],
-  ['format', ROUNDED],
+  ['format', FORMATTED],
   ['generate_series', SERIES],
   ['histogram', HISTOGRAM],
   ['histogram_values', HISTOGRAM],
   ['json_pretty', NO_OTHER],
   ['list_resize', NO_OTHER],
   ['lpad', PADDED],
-  ['printf', ROUNDED],
+  ['printf', FORMATTED],
   ['range', SERIES],
-  ['repeat', NO_OTHER],
+  ['repeat', REPEATED],
   ['repeat_row', NO_OTHER],
   ['rpad', PADDED],
   ['variant_bytes_to_variant', NO_OTHER],
@@ -59,9 +104,9 @@ const REFUSED: ReadonlyMap<string, Refusal> = new Map([
   ['pg_sleep', NO_OTHER],
   ['sleep_ms', NO_OTHER],
   // SQL, or the name of a function, in a text, where none of these would be seen.
-  ['aggregate', LIST_AGGREGATE],
-  ['array_aggr', LIST_AGGREGATE],
-  ['array_aggregate', LIST_AGGREGATE],
+  ['aggregate', NAMED_AGGREGATE],
+  ['array_aggr', NAMED_AGGREGATE],
+  ['array_aggregate', NAMED_AGGREGATE],
   ['combine_aggr', NO_OTHER],
   ['current_query', NO_OTHER],
   ['duckdb_format_sql', NO_OTHER],
@@ -69,8 +114,8 @@ const REFUSED: ReadonlyMap<string, Refusal> = new Map([
   ['json_execute_serialized_sql', NO_OTHER],
   ['json_serialize_plan', NO_OTHER],
   ['json_serialize_sql', NO_OTHER],
-  ['list_aggr', LIST_AGGREGATE],
-  ['list_aggregate', LIST_AGGREGATE],
+  ['list_aggr', NAMED_AGGREGATE],
+  ['list_aggregate', NAMED_AGGREGATE],
   ['query', NO_OTHER],
   ['to_aggregate_state', NO_OTHER],
 ]);
@@ -205,7 +250,7 @@ export const TOPS: ReadonlyMap<string, number> = new Map([
 export const GROWTH: ReadonlyMap<string, number> = new Map([
   ...words(
     'array_to_json json_array json_object json_quote row_to_json strftime to_json url_encode',
-  ).map((name): [string, number] => [name, 6]),
+  ).map((name): [string, number] => [name, 3]),
   ...words('bin to_base to_binary').map((name): [string, number] => [name, 8]),
   ...words('base64 hex to_base64 to_hex').map((name): [string, number] => [name, 2]),
   ['parse_path', 20],
@@ -216,8 +261,8 @@ export const GROWTH: ReadonlyMap<string, number> = new Map([
 /** Their value is a text, never a list. */
 export const TEXTS: ReadonlySet<string> = new Set(
   words(`
-    array_to_string concat concat_ws group_concat lcase left lower ltrim md5 regexp_extract regexp_replace replace reverse
-    listagg string_agg right rtrim split_part strftime strip_accents substr substring to_base translate trim ucase upper ||
+    array_to_string concat concat_ws format group_concat lcase left lower lpad ltrim md5 printf regexp_extract
+    regexp_replace repeat replace reverse listagg string_agg right rpad rtrim split_part strftime strip_accents substr substring to_base translate trim ucase upper ||
   `),
 );
 
@@ -228,30 +273,6 @@ export const CUTS: ReadonlyMap<string, number> = new Map([
   ['substr', 2],
   ['substring', 2],
 ]);
-
-/** How many times DuckDB writes out their arguments. */
-export const COPIES: ReadonlyMap<string, number> = new Map([
-  ['array_to_string', 2],
-  ['nullif', 2],
-  ['split_part', 2],
-  ['weighted_avg', 2],
-]);
-
-/** They compare two texts character by character, or read one with the other as a pattern. */
-export const PAIRS: ReadonlySet<string> = new Set(
-  words(`
-    ~~ !~~ ~~* !~~* ~~~ like_escape not_like_escape ilike_escape not_ilike_escape
-    damerau_levenshtein editdist3 jaro_similarity jaro_winkler_similarity levenshtein
-  `),
-);
-
-/** Their second argument is a regular expression. */
-export const PATTERNS: ReadonlySet<string> = new Set(
-  words(`
-    regexp_extract regexp_extract_all regexp_full_match regexp_matches regexp_replace regexp_split_to_array
-    str_split_regex string_split_regex
-  `),
-);
 
 export const TEXT_TYPES: ReadonlySet<string> = new Set(words('bpchar char string text varchar'));
 
@@ -276,7 +297,7 @@ export function readParsedSql(json: string): unknown[] {
   const { statements } = ParsedSql.parse(JSON.parse(json));
   let groupings = 0;
   for (const { node, place } of nodesOf(statements)) {
-    if (typeof node.function_name === 'string') checkCall(node.function_name.toLowerCase(), place);
+    if (typeof node.function_name === 'string') checkCall(node, node.function_name, place);
     if (Array.isArray(node.group_sets)) groupings += node.group_sets.length;
   }
   if (groupings > MAX_GROUPINGS) {
@@ -293,13 +314,16 @@ export function readParsedSql(json: string): unknown[] {
 
 type Place = 'as a table' | 'in an expression';
 
-function checkCall(name: string, place: Place): void {
+function checkCall(call: Node, functionName: string, place: Place): void {
+  const name = functionName.toLowerCase();
   const refusal = REFUSED.get(name);
-  if (refusal && (refusal.only ?? place) === place) throw deniedFunction(name, refusal);
+  if (!refusal || (refusal.only ?? place) !== place || refusal.unless?.(argumentsOf(call))) return;
+  throw deniedFunction(name, refusal);
 }
 
-function deniedFunction(name: string, { instead, only }: Refusal): McpError {
-  return validationError(`The function ${name} is not available ${only ? `${only} ` : ''}here.`, {
+function deniedFunction(name: string, { instead, only, unless }: Refusal): McpError {
+  const place = `${only ? `${only} ` : ''}${unless ? 'with these arguments' : 'here'}`;
+  return validationError(`The function ${name} is not available ${place}.`, {
     reason: 'denied_function',
     function: name,
     ...(instead && { recovery: { hint: instead } }),
