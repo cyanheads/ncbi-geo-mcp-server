@@ -338,7 +338,7 @@ describe('filters', () => {
     });
     expect(data).toMatchObject({ sampleCount: 4, matched: 0, samples: [] });
     expect(data.notice).toBe(
-      'No sample has treatment = placebo or sham. Its values are drug, vehicle, none.',
+      'No sample has treatment = placebo or sham. Its values are "drug", "vehicle", "none".',
     );
     expect(text).toContain('Showing 0 of 0 matched samples');
   });
@@ -353,7 +353,7 @@ describe('filters', () => {
       study: 'GSE900',
       where: [{ attribute: 'donor', values: ['x'] }],
     });
-    expect(data.notice).toContain(', d20, and 3 more.');
+    expect(data.notice).toContain(', "d20", and 3 more.');
   });
 
   it('tell a filter without a value and a pair that never meets from a wrong value', async () => {
@@ -362,7 +362,7 @@ describe('filters', () => {
       study: 'GSE900',
       where: [{ attribute: 'sex', values: [''] }],
     });
-    expect(noValue.data.notice).toBe('where names sex without a value. Its values are F, M.');
+    expect(noValue.data.notice).toBe('where names sex without a value. Its values are "F", "M".');
     const never = await getSamples({
       study: 'GSE900',
       where: [

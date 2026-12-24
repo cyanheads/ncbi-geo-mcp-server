@@ -57,7 +57,7 @@ function expectNoFileRead({ failure, text }: Awaited<ReturnType<typeof readFile>
     { ...(failure && { failure }), text: text.replaceAll('\\\n', '\n') },
     JsonRpcErrorCode.NotFound,
     'all_files_failed',
-    'Check the names, formats, and sizes with ncbigeo_list_files.',
+    'The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.',
   );
 }
 

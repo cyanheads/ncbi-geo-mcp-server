@@ -325,6 +325,13 @@ describe('author', () => {
     ['smith j', 'smith j'],
     ['Smith, J.A.', 'Smith JA'],
     ['Smith, Jane', 'Smith J'],
+    ['Smith, Jane A', 'Smith JA'],
+    ['Smith, Jane A.', 'Smith JA'],
+    ['Smith, J. Anna', 'Smith J'],
+    ['Wang, Xiao Ming', 'Wang X'],
+
+    ['Jane A. Smith', 'Smith JA'],
+    ['Vincent J van der Berg', 'van der Berg VJ'],
     ['J. Smith', 'Smith J'],
     ['J.A. Smith', 'Smith JA'],
     ['J.-P. Dupont', 'Dupont JP'],

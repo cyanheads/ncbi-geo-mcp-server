@@ -582,7 +582,8 @@ describe('groups', () => {
     ],
   ])('are refused for %s, before NCBI is asked', async (_, given, message) => {
     const answer = await getExpression({ study: 'GSE900', genes: ['TP53'], ...given });
-    const hint = 'Use group_by or groups, not both, and list each sample once.';
+    const hint =
+      'Use group_by or groups, not both. Give each group a name and at least one sample, and list each sample once.';
     expectFailure(answer, JsonRpcErrorCode.ValidationError, 'invalid_groups', hint);
     expect(answer.failure?.message).toBe(message);
     expect(ncbi.requests()).toHaveLength(0);
@@ -649,7 +650,7 @@ describe('the selection', () => {
     });
     expect(data).toMatchObject({
       available: true,
-      notice: 'No sample has treatment = placebo. Its values are drug, vehicle, none.',
+      notice: 'No sample has treatment = placebo. Its values are "drug", "vehicle", "none".',
       matrices: [
         {
           platform: 'GPL1',
@@ -1730,7 +1731,30 @@ describe('failures', () => {
   });
 });
 
+describe('a row ID as people paste it', () => {
+  it('is found with spaces around it', async () => {
+    serveFour();
+    const { data } = await getExpression({ study: 'GSE900', features: [' p1 ', 'p9 '] });
+    expect(featuresOf(data)).toEqual(['p1']);
+    expect(reasonsOf(data)).toEqual([['p9 ', 'unknown_feature']]);
+  });
+});
+
 describe('names of genes as people paste them', () => {
+  it('get the way to write a Greek letter when NCBI does not know the name', async () => {
+    serveFour();
+    serveAnnotation(ncbi, 'GPL1', [['p1', '3553', 'IL1B']]);
+    serveGeneNames(ncbi, ['IL-1beta', 'FOO9'], []);
+    const { data } = await getExpression({ study: 'GSE900', genes: ['IL-1β', 'FOO9'] });
+    expect(reasonsOf(data)).toEqual([
+      ['IL-1β', 'unknown_gene'],
+      ['FOO9', 'unknown_gene'],
+    ]);
+    expect(data.notice).toContain(
+      'For IL-1β pass the official symbol: most write a Greek letter as a Latin one, such as IL1B.',
+    );
+  });
+
   it('are found with a curly quote or another kind of hyphen, as the plain name is', async () => {
     serveFour();
     const il6: GeneSpec = { id: '3569', symbol: 'IL6', synonyms: ['IL-6', "IL6'"] };

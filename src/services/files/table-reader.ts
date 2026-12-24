@@ -263,7 +263,7 @@ function startBelow(headerRow: number, leading: readonly SourceRow[]): TableStar
   if (first?.line !== headerRow) {
     throw fileFailure(
       'failed',
-      `Line ${headerRow} is empty or past the end, so it cannot be the header.`,
+      `Line ${headerRow} is empty or past the end, so it cannot be the header. Pass another header_row, or leave it out.`,
     );
   }
   return { header: first, firstLine: second?.line ?? headerRow + 1 };

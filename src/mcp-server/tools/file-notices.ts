@@ -9,6 +9,7 @@ import type { NotedCells, OpenTable, SampleMatch } from '@/services/ncbi/types.j
 import type { FileColumn } from './file-columns.js';
 import type { GeneSearch } from './file-genes.js';
 import type { FileReads } from './file-reads.js';
+import { addGreekNameNotice } from './greek-names.js';
 import type { Notices } from './notices.js';
 
 /** Files that are not in the result, and a sheet name that some of those that are had no use for. */
@@ -82,6 +83,10 @@ export function addGeneNotices(
       `Whether the file has ${unsearched} is not known. Use contains with an identifier as the file writes it.`,
     );
   }
+  addGreekNameNotice(
+    matches.filter(({ status }) => status === 'unknown_gene').map(({ input }) => input),
+    notices,
+  );
   if (byAlias.length > 0) {
     notices.add(
       `Found by an alias alone: ${byAlias.join(', ')}. Another gene can have that name, so check identifiers in geneMatches.`,

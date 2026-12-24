@@ -84,7 +84,8 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       reason: 'invalid_groups',
       code: JsonRpcErrorCode.ValidationError,
       when: 'group_by is used with groups, a sample is in two groups, or a group lacks a name or samples',
-      recovery: 'Use group_by or groups, not both, and list each sample once.',
+      recovery:
+        'Use group_by or groups, not both. Give each group a name and at least one sample, and list each sample once.',
     },
     {
       reason: 'too_many_groups',

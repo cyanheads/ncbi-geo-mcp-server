@@ -25,6 +25,15 @@ describe('parseAccession', () => {
     ['https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE164073', 'GSE', 'GSE164073'],
     ['www.ncbi.nlm.nih.gov/geo/query/acc.cgi?view=brief&acc=gsm12&form=text', 'GSM', 'GSM12'],
     ['https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE1297#top', 'GSE', 'GSE1297'],
+    ['GSE0001297', 'GSE', 'GSE1297'],
+    ['GSM0021215', 'GSM', 'GSM21215'],
+    ['https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE0001297', 'GSE', 'GSE1297'],
+    ['GSE 164073', 'GSE', 'GSE164073'],
+    ['GSE164073.', 'GSE', 'GSE164073'],
+    ['“GSE164073”', 'GSE', 'GSE164073'],
+    ['(GSE164073),', 'GSE', 'GSE164073'],
+    ['GSE–164073', 'GSE', 'GSE164073'],
+    ['GPL 570', 'GPL', 'GPL570'],
   ])('reads %j', (text, kind, id) => {
     expect(parseAccession(text)).toEqual({ kind, id });
   });
@@ -33,8 +42,11 @@ describe('parseAccession', () => {
     '',
     'GSE',
     '164073',
-    'GSE 164073',
+    'GSE0',
+    'GSE000',
+    'GSE164 073',
     'GSE164073x',
+    'xGSE164073',
     'GSE164073, GSE1297',
     'SRP299835',
     'https://example.org/geo/query/acc.cgi?acc=GSE1',

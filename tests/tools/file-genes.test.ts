@@ -272,7 +272,16 @@ describe('a gene without a row', () => {
     const { data, text } = await readFile({ genes: ['TP35'] });
     expect(data).toMatchObject({ rows: [], matchedRows: 0 });
     expect(data.geneMatches).toEqual([{ input: 'TP35', status: 'unknown_gene', rows: 0 }]);
+    expect(data.notice ?? '').not.toContain('Greek');
     expect(text).toContain('| `TP35` | unknown_gene | 0 |');
+  });
+
+  it('gets the way to write a Greek letter when NCBI does not know the name', async () => {
+    serveTable(bySymbol);
+    serveGeneNames(ncbi, ['IL-1beta'], []);
+    const { data } = await readFile({ genes: ['IL-1β'] });
+    expect(data.geneMatches).toEqual([{ input: 'IL-1β', status: 'unknown_gene', rows: 0 }]);
+    expect(data.notice).toContain('For IL-1β pass the official symbol');
   });
 
   it('lists the genes an alias could mean, with what a caller needs to pick one', async () => {

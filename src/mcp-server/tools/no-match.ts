@@ -23,7 +23,7 @@ export function noMatchNotice(sheet: SampleSheet, where: readonly Where[]): stri
       const { key } = findAttribute(sheet.attributes, attribute);
       const { values: known = [], valuesOmitted = 0 } =
         summaries.find((summary) => summary.key === key) ?? {};
-      const list = known.map(({ value }) => value).join(', ');
+      const list = known.map(({ value }) => `"${value}"`).join(', ');
       const more = valuesOmitted > 0 ? `, and ${valuesOmitted} more` : '';
       const problem =
         values.length > 0

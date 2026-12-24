@@ -6,6 +6,7 @@
 import type { MatrixRef, Sample } from '@/services/ncbi/types.js';
 import type { MatrixAnswer } from './expression-matrix.js';
 import type { MatrixOutput } from './expression-output.js';
+import { addGreekNameNotice } from './greek-names.js';
 import type { Notices } from './notices.js';
 import type { SampleGroup } from './sample-groups.js';
 
@@ -58,6 +59,13 @@ export function addMatrixNotices(
       notices.add(`No row was found in ${nameOf(matrix)}, so none was staged from it.`);
     }
   }
+
+  addGreekNameNotice(
+    read.flatMap(({ unresolved }) =>
+      unresolved.filter(({ reason }) => reason === 'unknown_gene').map(({ input }) => input),
+    ),
+    notices,
+  );
 
   const ratios = read.filter(({ matrix }) => matrix.twoChannel);
   if (ratios.length === 0) return;

@@ -199,7 +199,7 @@ export async function planRows(
     sources: tables.sources,
     rowIds: new Set([
       ...plans.flatMap(({ candidates }) => candidates.map(({ featureId }) => featureId)),
-      ...query.features,
+      ...query.features.flatMap((featureId) => [featureId, featureId.trim()]),
     ]),
     unresolvedNames: plans
       .filter(({ input, resolved }) => resolved.length === 0 && !tables.rows.get(input)?.length)
@@ -227,9 +227,11 @@ export async function planRows(
           if (count > 1) repeated.set(name, count);
         }
       }
-      for (const featureId of query.features) {
+      for (const input of query.features) {
+        // An ID can hold spaces of its own. One without a row is looked for without those around it.
+        const featureId = rows.has(input) ? input : input.trim();
         if (!rows.has(featureId)) continue;
-        add(featureId, { featureId, as: 'feature_id', via: 'feature_id' }, []);
+        add(input, { featureId, as: 'feature_id', via: 'feature_id' }, []);
       }
       return {
         found: Array.from(found, ([featureId, { matched, genes }]) => ({

@@ -28,11 +28,27 @@ export function plainText(text: string): string {
   );
 }
 
+const GREEK_LETTERS = new Map(
+  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega'
+    .split(' ')
+    .map((name, index) => ['αβγδεζηθικλμνξοπρστυφχψω'[index] ?? '', name]),
+);
+
+/** Text with each Greek letter as its name, in lower case: `TNF-alpha` for `TNF-α`. */
+export function spellGreek(text: string): string {
+  return text.replace(
+    /\p{Script=Greek}/gu,
+    (letter) => GREEK_LETTERS.get(letter.toLowerCase().replace('ς', 'σ')) ?? letter,
+  );
+}
+
 /**
- * Text as a caller's words are compared with a file's: in plain characters, with letter case and spacing set aside.
- * Most cells of a file are printable ASCII with single spaces, which {@link plainText} would only trim.
+ * Text as a caller's words are compared with a file's: in plain characters, with letter case and spacing set aside,
+ * and the micro sign as the Greek letter it looks like. Most cells of a file are printable ASCII with single spaces, which {@link plainText} would only trim.
  */
 export function looseText(text: string): string {
   const isPlain = /^[ -~]*$/.test(text) && !text.includes('  ');
-  return (isPlain ? text.trim() : plainText(text)).toLowerCase();
+  return isPlain
+    ? text.trim().toLowerCase()
+    : plainText(text).replaceAll(MICRO_SIGN, 'μ').toLowerCase();
 }

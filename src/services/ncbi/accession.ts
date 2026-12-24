@@ -5,16 +5,17 @@
 
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { isoDate } from './dates.js';
+import { plainText } from './plain-text.js';
 import type { Accession, AccessionKind, AccessionState } from './types.js';
 
-const ACCESSION = /^(GSE|GSM|GPL|GDS)\d+$/;
+/** An accession in plain characters and capitals, as people type and paste it: `GSE 164073`, `"GSE164073".`, `GSE0001297`. */
+const ACCESSION = /^["'([]*(GSE|GSM|GPL|GDS)[ :#_-]*0*([1-9]\d*)["')\].,;:]*$/;
 
-/** An accession from input text: trimmed, upper-cased, or taken from the `acc` of a GEO viewer URL. */
+/** The accession an input text is or, when the text is the URL of a GEO viewer page, the one in its `acc`. */
 export function parseAccession(text: string): Accession | undefined {
   const viewer = /ncbi\.nlm\.nih\.gov\/\S*[?&]acc=([a-z]+\d+)(?:[&#]|$)/i.exec(text.trim());
-  const id = (viewer?.[1] ?? text).trim().toUpperCase();
-  const kind = ACCESSION.exec(id)?.[1] as AccessionKind | undefined;
-  return kind && { kind, id };
+  const [, kind, digits] = ACCESSION.exec(plainText(viewer?.[1] ?? text).toUpperCase()) ?? [];
+  return kind && digits ? { kind: kind as AccessionKind, id: `${kind}${digits}` } : undefined;
 }
 
 /** The accession in `text`, or an `invalid_accession` failure when it is not one of `kinds`. */

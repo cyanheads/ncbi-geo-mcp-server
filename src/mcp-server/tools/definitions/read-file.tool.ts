@@ -85,7 +85,8 @@ export const readFileTool = tool('ncbigeo_read_file', {
       reason: 'all_files_failed',
       code: JsonRpcErrorCode.NotFound,
       when: 'No file could be read, and none for an outage',
-      recovery: 'Check the names, formats, and sizes with ncbigeo_list_files.',
+      recovery:
+        'The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.',
     },
     {
       reason: 'upstream_unavailable',

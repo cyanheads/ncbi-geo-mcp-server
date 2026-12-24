@@ -438,7 +438,7 @@ describe('a header row the caller names', () => {
 
   it.each([2, 9])('is refused where line %d is empty or past the end', async (headerRow) => {
     expect(await outcome(open(TEXT, { headerRow }))).toMatchObject({
-      message: `Line ${headerRow} is empty or past the end, so it cannot be the header.`,
+      message: `Line ${headerRow} is empty or past the end, so it cannot be the header. Pass another header_row, or leave it out.`,
       data: { reason: 'failed' },
     });
   });

@@ -5,7 +5,7 @@
 
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { attributeColumns } from '@/services/canvas/sql-names.js';
-import { plainText } from '@/services/ncbi/plain-text.js';
+import { looseText } from '@/services/ncbi/plain-text.js';
 import type {
   AttributeKey,
   AttributeSummary,
@@ -38,14 +38,9 @@ export function fold(text: string): string {
   return text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** {@link fold}, with the quotes and dashes an editor substitutes back in their plain forms. */
-function foldTyped(text: string): string {
-  return fold(plainText(text));
-}
-
-/** {@link foldTyped} for text copied out of Markdown, where a backslash before a sign is not part of the text. */
+/** {@link looseText} for text copied out of Markdown, where a backslash before a sign is not part of the text. */
 function foldCopied(text: string): string {
-  return foldTyped(text.replace(/\\(?=[!-/:-@[-`{-~])/g, ''));
+  return looseText(text.replace(/\\(?=[!-/:-@[-`{-~])/g, ''));
 }
 
 /** One attribute while a sheet is read: a name in one place, and the nth time a sample repeats it. */
@@ -235,7 +230,7 @@ export function keyAttributes(
  * `unknown_attribute` or `ambiguous_attribute`, with the keys to choose from in the message.
  */
 export function findAttribute(attributes: readonly AttributeKey[], asked: string): AttributeKey {
-  for (const form of [fold, foldTyped, foldCopied]) {
+  for (const form of [fold, looseText, foldCopied]) {
     const wanted = form(asked);
     const listed = attributes.filter(({ key }) => form(key) === wanted);
     const matches =
@@ -267,17 +262,17 @@ export function selectSamples(
 ): Sample[] {
   const filters = (selection.where ?? []).map(({ attribute, values }) => {
     const { key } = findAttribute(attributes, attribute);
-    const wanted = new Set(values.flatMap((value) => [foldTyped(value), foldCopied(value)]));
+    const wanted = new Set(values.flatMap((value) => [looseText(value), foldCopied(value)]));
     return (sample: Sample) => {
       const value = sample.attributes[key];
-      return value !== undefined && wanted.has(foldTyped(value));
+      return value !== undefined && wanted.has(looseText(value));
     };
   });
   if (selection.contains !== undefined) {
-    const wanted = foldTyped(selection.contains);
+    const wanted = looseText(selection.contains);
     filters.push(({ title, channels, description }) =>
       [title, ...channels.map(({ source }) => source ?? ''), ...description].some((text) =>
-        foldTyped(text).includes(wanted),
+        looseText(text).includes(wanted),
       ),
     );
   }

@@ -162,6 +162,21 @@ describe('names', () => {
     ]);
   });
 
+  it('looks up a Greek letter by its name, as NCBI writes it in aliases', async () => {
+    const tnf = {
+      query: ['TNF-alpha'],
+      gene: {
+        gene_id: '7124',
+        symbol: 'TNF',
+        synonyms: ['TNF-alpha'],
+        tax_id: '9606',
+        taxname: HUMAN,
+      },
+    };
+    ncbi.datasets('gene/symbol/TNF-alpha/taxon/Homo%20sapiens', { reports: [tnf] });
+    expect((await resolve(['TNF-α'])).genes.map(told)).toEqual(['TNF-α is TNF 7124 by alias']);
+  });
+
   it('never lets a name become part of the search or the address', async () => {
     entrezFinds();
     const inputs = ['..', '---', '', 'a/../../id/7157', 'x"[Organism] OR "y', 'a,b', 'a?b#c'];

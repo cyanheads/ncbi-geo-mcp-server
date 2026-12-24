@@ -246,6 +246,14 @@ describe('findAttribute', () => {
     expect(find(sheet, 'sjögren - type'.normalize('NFC'))).toBe('Sjögren – type'.normalize('NFD'));
   });
 
+  it('takes the Greek letter for the micro sign, in a name and in a value', async () => {
+    const [micro, mu] = [String.fromCodePoint(0xb5), String.fromCodePoint(0x3bc)];
+    const sheet = await oneChannel([`dose (${micro}M): 5 ${micro}M`]);
+    const where = [{ attribute: `dose (${mu}M)`, values: [`5 ${mu}M`] }];
+    expect(find(sheet, `dose (${mu}M)`)).toBe(`dose (${micro}M)`);
+    expect(selectSamples(sheet, { where })).toHaveLength(1);
+  });
+
   it('takes a name copied out of Markdown', async () => {
     expect(find(await oneChannel(['ref #: 1', 'a_b: 2']), 'ref \\#')).toBe('ref #');
     expect(find(await oneChannel(['a_b (x): 2']), 'a\\_b \\(x\\)')).toBe('a_b (x)');

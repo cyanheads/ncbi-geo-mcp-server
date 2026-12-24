@@ -59,11 +59,11 @@ Every tool follows these. Tool sections state only what differs.
 
 - The input root is one flat `z.object()`. No root union. When at least one of several inputs is required, the description says so and the handler enforces it with a declared reason.
 - Optional strings treat a blank as unset. Blank members of a list are dropped. Use `clean()` from `src/mcp-server/tools/inputs.ts`; never `.min(1)` on an optional field.
-- Accessions are trimmed and upper-cased. A GEO viewer URL containing `acc=GSE…` is read as that accession. Anything else that is not `GSE`, `GSM`, `GPL`, or `GDS` plus digits fails `invalid_accession`.
+- An accession is read as people write it: in any case, with quotes, brackets, or a period around it, with a space or dash before its digits, and with leading zeros, which are dropped. A GEO viewer URL containing `acc=GSE…` is read as that accession. Anything else that is not `GSE`, `GSM`, `GPL`, or `GDS` plus a number above zero fails `invalid_accession`.
 - Attribute filters have one shape on both search tools, `attributes: [{ names: string[], values: string[] }]`, and one on sheet tools, `where: [{ attribute: string, values: string[] }]`. Entries are ANDed; members of a list are ORed. Their field descriptions carry an example each: `[{"names": ["Sex", "gender"], "values": ["female", "F"]}]` and `[{"attribute": "fibrosis stage", "values": ["3", "4"]}]`.
 - `platform` on the search tools takes a GPL accession or a name. A name is split into words, each searched as `[TITL]` with `gpl[ETYP]` and the `organism` when given, since a multi-word `[TITL]` phrase finds nothing. A title equal to the name, with or without the organism in parentheses that GEO adds to sequencers, wins, whatever stands in brackets before it or names organisms after it. Among several titled so, a title without the organism in parentheses comes first, then one with a single organism, then the same letter case, then one with samples. Otherwise a single match is used, several fail `ambiguous_platform`, and none fails `unknown_platform`. A short sequencer name such as `NovaSeq 6000` stays ambiguous, since GEO has several platforms under it.
 - Text copied from this server's Markdown works as input: `where` and `group_by` read a backslash before punctuation as an escape.
-- Typed text finds what its plain form finds. `src/services/ncbi/plain-text.ts` puts curly quotes, dashes, odd spaces, invisible characters, and full-width letters back in their plain forms, for search filters, attribute names and values, gene names, `contains`, sheet names, and column names. Row IDs in `features` are exact.
+- Typed text finds what its plain form finds. `src/services/ncbi/plain-text.ts` puts curly quotes, dashes, odd spaces, invisible characters, and full-width letters back in their plain forms, for search filters, attribute names and values, gene names, `contains`, sheet names, and column names. The micro sign and the Greek letter mu count as one letter when text is compared with a file or a sheet. Entrez reads them as two words, so a search keeps them apart. Row IDs in `features` are exact; one that has no row is tried without the spaces around it.
 
 ### Count inputs
 
@@ -113,7 +113,7 @@ The framework puts a declared recovery on the wire only when the error carries n
 
 | Reason | Code | When | Recovery (verbatim) |
 |:--|:--|:--|:--|
-| `invalid_accession` | `ValidationError` | The value is not a GEO accession of a kind this tool takes | `Pass an accession such as GSE164073 or GSM4996084. Use ncbigeo_search_studies to find one by topic or paper.` on `ncbigeo_get_study` and `ncbigeo_list_files`. The others name the kind each input takes |
+| `invalid_accession` | `ValidationError` | The value is not a GEO accession of a kind this tool takes | `Pass an accession such as GSE164073 or GSM4996084. Use ncbigeo_search_studies to find one by topic or paper.` on `ncbigeo_get_study`. The others name the kind each input takes |
 | `accession_not_found` | `NotFound` | GEO's record viewer says it has no such public or private accession | `Check the digits, or find the study with ncbigeo_search_studies.` |
 | `accession_private` | `NotFound` | The record exists and is not released; `data.releaseDate` | `GEO releases this record on the date in the message. Use ncbigeo_search_studies to find related public studies.` |
 | `accession_deleted` | `NotFound` | GEO staff deleted the record; `data.deletedOn` | `GEO deleted this record on the date in the message. Search for a replacement with ncbigeo_search_studies, using the paper's PMID if you have it.` |
@@ -146,7 +146,7 @@ The framework puts a declared recovery on the wire only when the error carries n
 | `attributes` | `[{names, values}]` | `"name: value"[ATTR]`, or `"name"[ATNM]` when `values` is empty | `names` required |
 | `platform` | string | `GPL…[ACCN]` | An accession or a name; see [Inputs](#inputs) |
 | `publication` | string | `elink`, then `[ACCN]` | PMID, DOI, or doi.org URL. Narrows with the other filters |
-| `author` | string | `[AUTH]` | Searched as family name plus initials, in each order the name can be read (two capitals before a name are initials or a family name: `LI Wei`), with a notice naming the readings |
+| `author` | string | `[AUTH]` | Searched as family name plus initials, in each order the name can be read (two capitals before a name are initials or a family name: `LI Wei`), with a notice naming the readings. `Smith, Jane A` and `Jane A Smith` are both `Smith JA`; a second full given name adds no initial |
 | `institute` | string | `[INST]` | Matches a whole name as submitters write it |
 | `released_from`, `released_to` | `YYYY-MM-DD` | `[PDAT]` range | Either end may be open. The whole text has to be one date: a time after it is dropped, a month by name is read, and `03/04/2020` is refused |
 | `min_samples`, `max_samples` | int | `[NSAM]` range | |
@@ -285,7 +285,7 @@ A GSM list is grouped with one `esummary` into the fewest studies that hold it, 
 | `unknown_attribute` | `ValidationError` | `where` names a key the sheet lacks; the message lists the keys | `Use an attribute key from the message.` |
 | `ambiguous_attribute` | `ValidationError` | A two-channel study has the name in both channels | `Use one of the two keys in the message, starting with ch1: or ch2:.` |
 
-**Notices:** no row matched: `No sample has {attribute} = {values}. Its values are {list}.` No attribute varies: as in `get_study`, and not after `where`, which can leave one value of each. A sheet with a gap is staged under a hashed name, so it never replaces a whole one.
+**Notices:** no row matched: `No sample has {attribute} = {values}. Its values are {list}.`, each value in quotes, since values contain commas. No attribute varies: as in `get_study`, and not after `where`, which can leave one value of each. A sheet with a gap is staged under a hashed name, so it never replaces a whole one.
 
 ### ncbigeo_get_expression
 
@@ -374,7 +374,7 @@ A GSM list is grouped with one `esummary` into the fewest studies that hold it, 
 |:--|:--|:--|:--|
 | `nothing_requested` | `ValidationError` | No `genes`, `features`, or `stage` | `Pass genes or features to read values, or stage: true to load the matrix for SQL.` |
 | `sample_not_in_study` | `ValidationError` | `samples` or `groups` names a GSM the study does not list; the message lists them | `Remove the accessions in the message, or look them up with ncbigeo_get_samples.` |
-| `invalid_groups` | `ValidationError` | `group_by` with `groups`, a sample in two groups, or a group without a name or samples | `Use group_by or groups, not both, and list each sample once.` |
+| `invalid_groups` | `ValidationError` | `group_by` with `groups`, a sample in two groups, or a group without a name or samples | `Use group_by or groups, not both. Give each group a name and at least one sample, and list each sample once.` |
 | `too_many_groups` | `ValidationError` | More than 100 groups | `Pass groups with your own ranges, or stage: true and group in SQL.` |
 | `platform_not_in_study` | `ValidationError` | The message lists the study's platforms | `Use a platform from the message.` |
 | `stage_too_large` | `ValidationError` | The selection is over 40 million values or 8,000 samples; `data.values`, `data.samples` | `Narrow the load with genes, where, or samples, or download the file from the URL in the message.` |
@@ -399,7 +399,7 @@ Also `unknown_attribute`, `ambiguous_attribute`, and the accession reasons.
 
 Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `filelist.txt` gives exact bytes. A member whose name does not start with a GSM has `inArchive` and no URL.
 
-**Own errors:** `no_target` (recovery: `Pass study with a GSE accession, or sample with a GSM accession.`).
+**Own errors:** `no_target` (recovery: `Pass study with a GSE accession, or sample with a GSM accession.`). `invalid_accession` says `Pass a GSE accession as study, or a GSM accession as sample.`
 
 **Notices:** no files: `This study has no supplementary files.` Study level with an archive present: `{n} per-sample files are listed with level: sample. ncbigeo_read_file can read {m} of {n}.` Filters that leave nothing: what the study has by type.
 
@@ -409,7 +409,7 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 
 | Param | Type | Notes |
 |:--|:--|:--|
-| `files` | string[], required (max 200) | Names starting with a GSE or GSM, or URLs. The first 50 are read; the rest return in `deferred` |
+| `files` | string[], required (max 200) | Names starting with a GSE or GSM, or URLs, the `/geo/download/?acc=…&file=…` links of GEO's pages included. The first 50 are read; the rest return in `deferred` |
 | `sheet` | string | Workbook sheet name. Default is the first; all names are returned |
 | `header_row` | int | 1-based line or row of the header, `0` for none. Default is detected |
 | `genes` | string[] (max 100) | Rows whose identifier columns hold any known identifier of the gene, so `Cyp2b10` finds `ENSMUSG00000030483` |
@@ -431,7 +431,7 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 - Files open one after the other, and none starts with less than 20 seconds of the call left: the rest are `deferred`. One invalid name among several is `failed`. A study or sample GEO has withdrawn is a gap, since its files can outlast its record.
 - `dataProcessing` often says what each file holds, such as raw counts or normalized values.
 
-**Own errors:** `invalid_file` (`ValidationError`; when: a name with no GSE or GSM prefix, or a URL that is not a supplementary file of a study or sample; recovery: `Pass a name or URL exactly as ncbigeo_list_files returned it.`), `unknown_sheet` (`ValidationError`; recovery: `Use a sheet name from the message.`), `unknown_column` (`ValidationError`; recovery: `Use column names from the message.`), `all_files_failed` (`NotFound`; when: no file could be read and none for an outage; the message gives each file's outcome; recovery: `Check the names, formats, and sizes with ncbigeo_list_files.`).
+**Own errors:** `invalid_file` (`ValidationError`; when: a name with no GSE or GSM prefix, or a URL that is not a supplementary file of a study or sample; recovery: `Pass a name or URL exactly as ncbigeo_list_files returned it.`), `unknown_sheet` (`ValidationError`; recovery: `Use a sheet name from the message.`), `unknown_column` (`ValidationError`; recovery: `Use column names from the message.`), `all_files_failed` (`NotFound`; when: no file could be read and none for an outage; the message gives each file's outcome; recovery: `The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.`).
 
 **Notices:** columns left unmatched: `{n} columns of numbers match no sample by name. Compare them with the titles in unmatchedSamples.` Columns with `textCells`: `Columns of numbers with some text in them: {n}. They have no sum, and in SQL they need TRY_CAST(column AS DOUBLE). …`, with the `replace()` to put inside it when numbers have a comma. With `skippedAccessions`: `{list} fall between this study's samples and are not listed in it. Pass them to ncbigeo_get_samples to see whether GEO deleted them.` Several sheets: `This workbook has {n} sheets; this is {name}.` Dates in an identifier column: `{n} identifiers look like dates or Excel date numbers, which usually means a gene name was converted.` Infinite values: `{n} cells hold Inf or -Inf. They count as missing in sums and are empty in SQL.`
 
@@ -606,7 +606,7 @@ The record viewer answers `200` in every case. `geo/text` is a record. `text/htm
 | Array, gene not found there or no NCBI file | The submitter's table. When that cannot be read, or is over its read limit, the gene is `not_checked`, never `not_measured` |
 | Name that NCBI does not know | The same tables, by the name as typed (`sigA`). The submitter's is not downloaded for this alone when NCBI has annotated the platform |
 | Rows named by gene | A row ID equal to the gene's symbol, or to its locus tag or one of its Ensembl IDs, with or without `_at` |
-| `features` | Row ID, exact |
+| `features` | Row ID, exact, or without the spaces around it |
 
 A numeric row ID is matched only through `features`, since feature numbers and Gene IDs overlap (GPL4133 rows are `1`, `2`, `20`). A name in `genes` that resolves to no gene and equals a row ID counts as that row. `{number}_at` is never read as a Gene ID: `117_at` is an Affymetrix probe.
 
@@ -810,6 +810,7 @@ Steps 5 and 6 run together. `get_study` runs the viewer, `esummary`, listings, h
 - Platform annotation from NCBI can be a decade old. A gene named since then is found through its Gene ID and synonyms.
 - The human gene table has no Ensembl ID for 12,299 of its 39,376 genes.
 - A platform described only by sequence or GenBank accession cannot be searched by gene.
+- NCBI has Greek letters by their names in aliases, so `TNF-α` is looked up as `TNF-alpha`. It lacks many of these (`IL-1beta`). A Latin letter in its place could name another gene (`TRα` and TRA), so such an input stays `unknown_gene` with a notice to pass the official symbol.
 - An organism name the NCBI gene service does not recognize has every gene listed as `unknown_gene`; `features` still works.
 - A sample's own table can hold more than its value, such as detection calls or channel intensities. The Series Matrix carries only the value; `columnDefinitions` shows what else the sample's record on GEO has.
 - `skippedAccessions` finds a removed sample only when its number falls inside the study's run.

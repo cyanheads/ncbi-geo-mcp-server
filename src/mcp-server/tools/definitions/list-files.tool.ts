@@ -56,7 +56,7 @@ export const listFilesTool = tool('ncbigeo_list_files', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'study is not a GSE accession, or sample is not a GSM accession',
       recovery:
-        'Pass an accession such as GSE164073 or GSM4996084. Use ncbigeo_search_studies to find one by topic or paper.',
+        'Pass a GSE accession as study, or a GSM accession as sample. Use ncbigeo_search_studies to find a study by topic or paper.',
       thrownBy: 'service',
     },
     {
@@ -119,7 +119,7 @@ export const listFilesTool = tool('ncbigeo_list_files', {
       .optional()
       .describe('Sample accession (GSM), from ncbigeo_get_samples, to list the files of it alone.'),
     level: z
-      .enum(['study', 'sample', 'all'])
+      .union([z.literal(''), z.enum(['study', 'sample', 'all']).describe('Which files.')])
       .default('study')
       .describe(
         "Which files of a study to list. study: the study's own, NCBI's counts, and the Series Matrix. sample: the per-sample files of the raw archive, one by one. all: both. Not used with sample.",
@@ -194,8 +194,9 @@ export const listFilesTool = tool('ncbigeo_list_files', {
       notices.add(`study was not used: these are the files of ${target.id} alone.`);
     }
 
-    const isWhole = isSample || input.level === 'all';
-    const ofLevel = isWhole ? files : files.filter(({ level }) => level === input.level);
+    const wantedLevel = input.level || 'study';
+    const isWhole = isSample || wantedLevel === 'all';
+    const ofLevel = isWhole ? files : files.filter(({ level }) => level === wantedLevel);
     const perSample = files.filter(({ level }) => level === 'sample');
     if (hasAllSubmitterFiles(listing)) {
       if (!files.some(({ origin }) => origin === 'submitter')) {
@@ -204,7 +205,7 @@ export const listFilesTool = tool('ncbigeo_list_files', {
         notices.add('This study has no per-sample files. Its own are listed with level: study.');
       }
     }
-    if (!isWhole && input.level === 'study' && perSample.length > 0) {
+    if (!isWhole && wantedLevel === 'study' && perSample.length > 0) {
       const { length: count } = perSample;
       const readable = perSample.filter((file) => withReader(file).readable).length;
       notices.add(

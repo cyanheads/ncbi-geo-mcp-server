@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { looseText, plainText } from '@/services/ncbi/plain-text.js';
+import { looseText, plainText, spellGreek } from '@/services/ncbi/plain-text.js';
 
 const char = String.fromCodePoint;
 
@@ -37,11 +37,28 @@ describe('plainText', () => {
   });
 });
 
+describe('spellGreek', () => {
+  it.each([
+    ['TNF-α', 'TNF-alpha'],
+    ['PPARγ', 'PPARgamma'],
+    ['NF-κB', 'NF-kappaB'],
+    ['Δ133p53', 'delta133p53'],
+    ['ς', 'sigma'],
+    ['TP53', 'TP53'],
+  ])('writes %s as %s', (name, spelled) => {
+    expect(spellGreek(name)).toBe(spelled);
+  });
+});
+
 describe('looseText', () => {
   it('sets letter case and spacing aside as well', () => {
     expect(looseText('  HLA–A ')).toBe('hla-a');
     expect(looseText(' Gene Name')).toBe('gene name');
     expect(looseText('Gene  Name')).toBe('gene name');
     expect(looseText('Gène  Name')).toBe('gène name');
+  });
+
+  it('takes the micro sign and the Greek letter for one, since they look the same', () => {
+    expect(looseText(`5 ${char(0xb5)}M`)).toBe(looseText(`5 ${char(0x3bc)}M`));
   });
 });

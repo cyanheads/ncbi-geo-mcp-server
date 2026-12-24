@@ -7,7 +7,7 @@ import { type Context, z } from '@cyanheads/mcp-ts-core';
 import { optionalPart } from '@/services/ncbi/call-budget.js';
 import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
 import { DATASETS_HOST } from '@/services/ncbi/hosts.js';
-import { plainText } from '@/services/ncbi/plain-text.js';
+import { plainText, spellGreek } from '@/services/ncbi/plain-text.js';
 import type { Gap, GeneRef, GeneResolution, HumanGeneTable } from '@/services/ncbi/types.js';
 import { unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
 import { type GeneService, getServices } from '@/services/services.js';
@@ -154,13 +154,16 @@ function isHuman(organism: string): boolean {
   return ['homo sapiens', String(HUMAN_TAX_ID)].includes(organism.trim().toLowerCase());
 }
 
-/** Digits are a Gene ID, `ENS…G` with 11 digits an Ensembl gene ID, and everything else a name. */
+/**
+ * Digits are a Gene ID, `ENS…G` with 11 digits an Ensembl gene ID, and everything else a name. NCBI has Greek letters
+ * by their names in aliases (`TNF-alpha`). None is replaced by a Latin letter: `TRα` would become TRA, another gene.
+ */
 export function readQuery(input: string): Query {
   const text = plainText(input);
   if (/^\d+$/.test(text)) return { form: 'gene_id', key: text.replace(/^0+(?=\d)/, '') };
   const ensembl = /^(ENS[A-Z]*G\d{11})(?:\.\d+)?$/i.exec(text)?.[1];
   if (ensembl) return { form: 'ensembl_id', key: ensembl.toUpperCase() };
-  return { form: 'name', key: text };
+  return { form: 'name', key: spellGreek(text) };
 }
 
 /** The outcomes of the queries NCBI knows. The rest are unknown to it. */

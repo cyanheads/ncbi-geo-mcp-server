@@ -5,7 +5,7 @@
 
 import { type McpError, validationError } from '@cyanheads/mcp-ts-core/errors';
 import { accessionStub, parseAccession, staticDirectory } from '@/services/ncbi/accession.js';
-import { STATIC_HOST, STATIC_URL } from '@/services/ncbi/hosts.js';
+import { STATIC_HOST, STATIC_URL, VIEWER_HOST } from '@/services/ncbi/hosts.js';
 import { fileType } from '@/services/ncbi/static-listing.js';
 import type { Accession, RemoteFile } from '@/services/ncbi/types.js';
 
@@ -66,10 +66,27 @@ function accessionOfName(name: string): Accession | undefined {
 const LOCATION =
   /^\/geo\/(?:(?:series|samples)\/[^/]+\/(?<id>GS[EM]\d+)\/(?:suppl|matrix)|rnaseq_counts\/[^/]+)\/(?<file>[^/]+)$/;
 
+/** The file that the download link of a GEO page names in its `acc` and `file`. */
+function fileOfDownload({ username, password, port, searchParams }: URL): RemoteFile | undefined {
+  if (username || password || port) return;
+  const [[acc, ...otherAccs], [name, ...otherNames]] = [
+    searchParams.getAll('acc'),
+    searchParams.getAll('file'),
+  ];
+  if (!acc || !name || otherAccs.length + otherNames.length > 0 || !isFileName(name)) return;
+  const accession = parseAccession(acc);
+  return accession?.kind === 'GSE' || accession?.kind === 'GSM'
+    ? describe(accession, name)
+    : undefined;
+}
+
 /** The file a URL names; `undefined` when the URL is not exactly one of GEO's. */
 function fileAt(text: string): RemoteFile | undefined {
   const url = URL.parse(text);
   if (!url || (url.protocol !== 'https:' && url.protocol !== 'ftp:')) return;
+  if (url.hostname === VIEWER_HOST.hostname && /^\/geo\/download\/?$/.test(url.pathname)) {
+    return fileOfDownload(url);
+  }
   if (url.hostname !== STATIC_HOST.hostname) return;
   if (url.username || url.password || url.port || url.search || url.hash) return;
   // Parsing drops what a caller wrote around the path: `..` steps, a default port, an empty query.

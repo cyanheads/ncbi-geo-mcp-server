@@ -92,6 +92,39 @@ describe('a URL', () => {
   });
 });
 
+describe('the download link of a GEO page', () => {
+  const DOWNLOAD = 'https://www.ncbi.nlm.nih.gov/geo/download/';
+  it.each([
+    `${DOWNLOAD}?acc=GSE164073&format=file&file=GSE164073_Eye_counts.csv.gz`,
+    `${DOWNLOAD}?acc=GSE164073&format=file&file=GSE164073%5FEye%5Fcounts%2Ecsv%2Egz`,
+    ` ${DOWNLOAD}?file=GSE164073_Eye_counts.csv.gz&acc=gse164073 `,
+  ])('%s is the file it names', (url) => {
+    expect(submitterFile(url)).toEqual(submitterFile('GSE164073_Eye_counts.csv.gz'));
+  });
+
+  it('gives a count file of NCBI, for another tool', () => {
+    const name = 'GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz';
+    const url = `${DOWNLOAD}?type=rnaseq_counts&acc=GSE164073&format=file&file=${name}`;
+    expect(submitterFile(url)).toEqual(submitterFile(name));
+  });
+
+  it.each([
+    `${DOWNLOAD}?acc=GSE164073&format=file`,
+    `${DOWNLOAD}?file=GSE164073_a.csv`,
+    `${DOWNLOAD}?acc=GPL570&file=GPL570_a.csv`,
+    `${DOWNLOAD}?acc=GSE164073&file=..%2FGSE164073_a.csv`,
+    `${DOWNLOAD}?acc=GSE164073&file=..`,
+    `${DOWNLOAD}?acc=GSE164073&acc=GSE1&file=GSE164073_a.csv`,
+    `${DOWNLOAD}more/?acc=GSE164073&file=GSE164073_a.csv`,
+    'https://www.ncbi.nlm.nih.gov.example.org/geo/download/?acc=GSE164073&file=GSE164073_a.csv',
+    'https://user@www.ncbi.nlm.nih.gov/geo/download/?acc=GSE164073&file=GSE164073_a.csv',
+  ])('is refused as %s', (url) => {
+    expect(() => submitterFile(url)).toThrow(
+      expect.objectContaining({ data: { reason: 'invalid_file' } }),
+    );
+  });
+});
+
 describe('a file another tool reads', () => {
   it.each([
     [

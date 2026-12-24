@@ -85,7 +85,7 @@ export function unknownFeatures(
   answers: readonly MatrixAnswer[],
 ): Unresolved[] {
   const known = new Set(answers.flatMap(({ rows }) => rows.map(({ featureId }) => featureId)));
-  const unknown = features.filter((featureId) => !known.has(featureId));
+  const unknown = features.filter((input) => !known.has(input) && !known.has(input.trim()));
   return answers
     .filter(({ matrix }) => matrix.status === 'read')
     .flatMap(({ matrix: { platform } }) =>

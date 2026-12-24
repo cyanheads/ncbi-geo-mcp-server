@@ -8,7 +8,7 @@ import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { UID_OFFSETS } from '@/services/ncbi/accession.js';
 import { isoDate } from '@/services/ncbi/dates.js';
 import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
-import { plainText } from '@/services/ncbi/plain-text.js';
+import { plainText, spellGreek } from '@/services/ncbi/plain-text.js';
 import { type EntrezService, getServices, type TermCount } from '@/services/services.js';
 import {
   type FieldTag,
@@ -367,9 +367,11 @@ function readAuthor(typed: string): string[] {
       .split(/[^\p{L}\p{M}\p{N}'-]+/u)
       .filter(isSearchable);
   const isInitials = (word: string) => /^(?:\p{Lu}-?){1,2}$|^\p{L}$/u.test(word);
-  const named = (family: string[], given: string[]) => {
-    const initials = given.every(isInitials) ? given.join('').replaceAll('-', '') : given[0]?.[0];
-    return [...family, ...(initials ? [initials] : [])].join(' ');
+  const named = (family: string[], [first = '', ...others]: string[]) => {
+    // `Jane A` is JA. A second full name is left out, since GEO has some people with its initial and some without.
+    const own = isInitials(first) ? first : first.slice(0, 1);
+    const initials = [own, ...(others.every(isInitials) ? others : [])].join('');
+    return [...family, initials.replaceAll('-', '')].filter((part) => part !== '').join(' ');
   };
 
   const [family = '', ...afterComma] = author.split(',');
@@ -388,6 +390,10 @@ function readAuthor(typed: string): string[] {
     readings = [named(words.slice(firstFull), words.slice(0, firstFull))];
     // Two capitals can also be a family name: `LI Wei` is Li W as often as Wei LI.
     if (/^\p{Lu}{2} /u.test(author)) readings.push(named(words.slice(0, 1), words.slice(1)));
+  } else if (/^\p{L}$/u.test(words[1] ?? '')) {
+    // `Jane A Smith`: a single letter between two names is the end of the given ones.
+    const family = words.findIndex((word, place) => place > 0 && !isInitials(word));
+    readings = [named(words.slice(family), words.slice(0, family))];
   } else {
     // `Jane Smith` can be Smith J, Jane S, or a family name of two words.
     const [first = '', ...others] = fullWords;
@@ -540,12 +546,6 @@ export function readMisses(query: EntrezQuery, answer: EntrezAnswer): Misses {
   return misses;
 }
 
-const GREEK_LETTERS = new Map(
-  'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega'
-    .split(' ')
-    .map((name, index) => ['αβγδεζηθικλμνξοπρστυφχψω'[index] ?? '', name]),
-);
-
 /** Letters without an accent to drop, as Entrez rewrites them. It leaves out any other. */
 const LATIN_LETTERS = new Map(
   Object.entries({
@@ -571,11 +571,11 @@ const LATIN_LETTERS = new Map(
  * drops accents, and moves spaces.
  */
 function termKey(term: string): string {
-  return term
+  const spelled = term
     .normalize('NFD')
     .toLowerCase()
-    .replaceAll(String.fromCodePoint(0xb5), 'micro')
-    .replace(/\p{Script=Greek}/gu, (letter) => GREEK_LETTERS.get(letter) ?? letter)
+    .replaceAll(String.fromCodePoint(0xb5), 'micro');
+  return spellGreek(spelled)
     .replace(/(?![a-z])\p{Script=Latin}/gu, (letter) => LATIN_LETTERS.get(letter) ?? '')
     .replace(/[^\p{L}\p{N}[]+/gu, '');
 }

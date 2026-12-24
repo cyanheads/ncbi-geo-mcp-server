@@ -229,6 +229,13 @@ describe('level', () => {
     expect(data.notice).toBeUndefined();
   });
 
+  it('left blank lists the files of the study itself', async () => {
+    serveMixed();
+    const blank = await listFiles({ study: 'GSE900', level: '' });
+    const omitted = await listFiles({ study: 'GSE900' });
+    expect(blank.data).toEqual(omitted.data);
+  });
+
   it('all lists both, each file once', async () => {
     serveMixed();
     const { data } = await listFiles({ study: 'GSE900', level: 'all' });
@@ -595,7 +602,7 @@ describe('input that names no record', () => {
     [{ study: 'lung cancer' }, '"lung cancer" is not a GSE accession.'],
   ])('%j is refused before NCBI is asked', async (input, message) => {
     const answer = await listFiles(input);
-    const hint = 'Pass an accession such as GSE164073 or GSM4996084.';
+    const hint = 'Pass a GSE accession as study, or a GSM accession as sample.';
     expectFailure(answer, JsonRpcErrorCode.ValidationError, 'invalid_accession', hint);
     expect(answer.failure?.message).toBe(message);
     expect(ncbi.requests()).toHaveLength(0);
