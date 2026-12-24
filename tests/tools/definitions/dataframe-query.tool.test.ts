@@ -458,7 +458,7 @@ describe('a statement that is refused', () => {
 describe('a function whose result is not in proportion to the data', () => {
   /** What the message offers in its place. */
   const REFUSED: [string, string][] = [
-    ["SELECT repeat('x', 100000000) AS t", ''],
+    ["SELECT repeat('x', 3) AS t", ''],
     ['SELECT "REPEAT"(\'x\', 3)', ''],
     ["SELECT ('x').repeat(3)", ''],
     ["SELECT main.repeat('x', 3)", ''],
@@ -471,7 +471,6 @@ describe('a function whose result is not in proportion to the data', () => {
     ['SELECT * FROM histogram_values(gse1_gpl570, value)', 'histogram works in the SELECT list'],
     ["SELECT list_aggregate([1, 2], 'sum')", 'list_sum'],
     ['SELECT list_reduce([1, 2], lambda x, y: x + y)', 'list_sum'],
-    ["SELECT levenshtein(title, 'Liver') FROM gse1_samples", 'jaro_winkler_similarity'],
     ['SELECT approx_top_k(gsm, 3) FROM gse1_samples', 'GROUP BY'],
     ["SELECT * FROM query('SELECT 1')", ''],
   ];
@@ -645,13 +644,15 @@ describe('a canvas that cannot answer', () => {
   });
 });
 
+/** Still running when each test below ends it. */
+const UNFINISHED = 'SELECT SUM(a.range * b.range) FROM range(100000000) a, range(1000000) b';
+
 describe('queries at the same time', () => {
   it('run two at once, and a third fails after 20 seconds in line', async () => {
-    const slow = 'SELECT SUM(a.range * b.range) FROM range(100000000) a, range(1000000) b';
     const { canvas_id } = await newCanvas();
     const callers = [new AbortController(), new AbortController()];
     const running = callers.map(({ signal }) =>
-      callTool(dataframeQueryTool, { canvas_id, sql: slow }, { signal }),
+      callTool(dataframeQueryTool, { canvas_id, sql: UNFINISHED }, { signal }),
     );
     await clock.tick();
     const third = callTool(dataframeQueryTool, { canvas_id, sql: 'SELECT 1 AS n' });
@@ -668,12 +669,10 @@ describe('queries at the same time', () => {
   });
 });
 
-describe('a query that would take hours', () => {
-  const SLOW = 'SELECT SUM(a.range * b.range) FROM range(100000000) a, range(1000000) b';
-
+describe('a query and the limits of its call', () => {
   it('ends at the limit of one call, and leaves the canvas usable', async () => {
     const { caller, canvas_id } = await newCanvas();
-    const call = callTool(dataframeQueryTool, { canvas_id, sql: SLOW });
+    const call = callTool(dataframeQueryTool, { canvas_id, sql: UNFINISHED });
     await clock.advance(49_000);
     const early = await Promise.race([call, clock.tick().then(() => 'still running')]);
     expect(early).toBe('still running');
@@ -687,7 +686,7 @@ describe('a query that would take hours', () => {
   it('stops when the caller cancels', async () => {
     const { canvas_id } = await newCanvas();
     const caller = new AbortController();
-    const input = { canvas_id, sql: SLOW };
+    const input = { canvas_id, sql: UNFINISHED };
     const call = callTool(dataframeQueryTool, input, { signal: caller.signal });
     await clock.tick();
     caller.abort();

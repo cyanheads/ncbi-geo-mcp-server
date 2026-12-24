@@ -146,6 +146,7 @@ export function matrixStage(
           name: view,
           description: `One row per feature and sample, over ${wide}: ${VALUE_NAMES[ref.valueType]}. ${severalGenes}`,
           select: longView(wide),
+          columnCount: FEATURE_COLUMNS.length + 2,
           rowsPerTableRow: columns.length,
           source,
         },

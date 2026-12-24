@@ -72,7 +72,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     {
       reason: 'invalid_sql',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Syntax error, an unknown column or function, too many groupings, or a result column named __proto__',
+      when: 'Syntax error, an unknown column or function, SQL over a size limit that the message names, or a result column named __proto__',
       recovery: 'Fix the SQL the message names. Column names are in ncbigeo_dataframe_describe.',
       thrownBy: 'service',
     },

@@ -13,7 +13,11 @@ import {
 import { laterCall, testContext } from '../../helpers/context.js';
 
 const CANVAS = 'abcdefghij';
-const record = (identity: string): TableRecord => ({ identity, kind: 'table' });
+const record = (identity: string): TableRecord => ({
+  identity,
+  kind: 'table',
+  size: { columnCount: 1, otherChars: 0, rowCount: 1, texts: [] },
+});
 
 it('gives the records of the tables asked for, and leaves out a table that has none', async () => {
   const ctx = testContext();

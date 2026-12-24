@@ -81,6 +81,66 @@ describe('withCanvas', () => {
     await expect(mint(testContext({ tenantId: 'another' }))).resolves.toBeDefined();
   });
 
+  describe('at the limit of canvases', () => {
+    const MINUTE_MS = 60 * 1000;
+    const isOpen = async (canvasId: string) =>
+      (await outcome(withCanvas(canvasId, testContext(), () => 'opened'))) === 'opened';
+
+    it('gives the place of the one unused for longest to a new one, after ten minutes', async () => {
+      const first = await mint();
+      const second = await mint();
+      await clock.advance(5 * MINUTE_MS);
+      // Opened again, the older one is no longer the longest unused.
+      expect(await isOpen(first.canvasId)).toBe(true);
+      await clock.advance(5 * MINUTE_MS);
+      const third = await mint();
+      expect(await isOpen(second.canvasId)).toBe(false);
+      expect(await isOpen(first.canvasId)).toBe(true);
+      expect(await isOpen(third.canvasId)).toBe(true);
+    });
+
+    it('takes no canvas used in the last ten minutes', async () => {
+      const held = [await mint(), await mint()];
+      await clock.advance(10 * MINUTE_MS - 1);
+      expect(await outcome(mint())).toMatchObject({
+        code: JsonRpcErrorCode.RateLimited,
+        data: { reason: 'canvas_capacity_exhausted' },
+      });
+      for (const { canvasId } of held) expect(await isOpen(canvasId)).toBe(true);
+    });
+
+    it('gives each of several new ones a place of its own', async () => {
+      const old = [await mint(), await mint()];
+      await clock.advance(10 * MINUTE_MS);
+      const minted = await Promise.all([mint(), mint()]);
+      for (const { canvasId } of old) expect(await isOpen(canvasId)).toBe(false);
+      for (const { canvasId } of minted) expect(await isOpen(canvasId)).toBe(true);
+    });
+
+    it('takes no place from another tenant', async () => {
+      const stranger = testContext({ tenantId: 'stranger' });
+      const theirs = await mint(stranger);
+      await clock.advance(10 * MINUTE_MS);
+      await mint();
+      await mint();
+      expect(await outcome(mint())).toMatchObject({
+        data: { reason: 'canvas_capacity_exhausted' },
+      });
+      const later = testContext({ tenantId: 'stranger' });
+      expect(await outcome(withCanvas(theirs.canvasId, later, () => 'opened'))).toBe('opened');
+    });
+
+    it('looks past canvases that were dropped or have expired', async () => {
+      const dropped = await mint();
+      await dropCanvas(dropped.canvasId, testContext());
+      const kept = [await mint(), await mint()];
+      await clock.advance(10 * MINUTE_MS);
+      await expect(mint()).resolves.toBeDefined();
+      expect(await isOpen(kept[0]?.canvasId ?? '')).toBe(false);
+      expect(await isOpen(kept[1]?.canvasId ?? '')).toBe(true);
+    });
+  });
+
   it('is unavailable when SQL tables are off, or DuckDB is not installed', async () => {
     const missing = configurationError('DuckDB is not installed.');
     const notInstalled = { acquire: () => Promise.reject(missing) } as unknown as DataCanvas;
@@ -199,6 +259,7 @@ describe('dropTable', () => {
   const record = (kind: TableRecord['kind'], partner?: string): TableRecord => ({
     identity: 'x',
     kind,
+    size: { columnCount: 1, otherChars: 0, rowCount: 1, texts: [] },
     ...(partner && { partner }),
   });
 

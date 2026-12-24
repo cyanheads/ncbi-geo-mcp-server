@@ -9,6 +9,7 @@ import { reasonOf } from '@/services/ncbi/call-budget.js';
 import type { StagedTable, StageTarget } from '@/services/ncbi/types.js';
 import { writeToCanvas } from './canvas-accessor.js';
 import { type Selection, selectionDigest } from './sql-names.js';
+import { sizeOfTable, type TableSize } from './sql-size.js';
 import {
   saveTableRecords,
   type TableRecord,
@@ -36,6 +37,7 @@ interface TablePart {
 
 /** A view over the table of the same stage. */
 interface ViewPart {
+  columnCount: number;
   description: string;
   name: string;
   rowsPerTableRow: number;
@@ -99,16 +101,33 @@ async function claimNames(
   }
 }
 
+/** The rows of a table, noting in `longest` how long the texts of each column get. */
+async function* measuredRows(
+  rows: TablePart['rows'],
+  longest: Map<string, number>,
+): AsyncGenerator<Row> {
+  for await (const row of rows) {
+    for (const [name, chars] of longest) {
+      const length = String(row[name] ?? '').length;
+      if (length > chars) longest.set(name, length);
+    }
+    yield row;
+  }
+}
+
 function recordsOf(
   parts: readonly (TablePart | ViewPart)[],
   identity: string,
+  sizes: ReadonlyMap<string, TableSize>,
 ): Map<string, TableRecord> {
   const hasView = parts.some((part) => 'select' in part);
   return new Map(
-    parts.map((part) => {
+    parts.flatMap((part) => {
+      const size = sizes.get(part.name);
+      if (!size) return [];
       const partner = hasView && parts.find(({ name }) => name !== part.name)?.name;
       const kind = 'select' in part ? 'view' : 'table';
-      return [part.name, { ...part.source, identity, kind, ...(partner && { partner }) }];
+      return [[part.name, { ...part.source, identity, kind, size, ...(partner && { partner }) }]];
     }),
   );
 }
@@ -123,25 +142,32 @@ export async function writeStage(stage: Stage, target: StageTarget, ctx: Context
   await writeToCanvas(target.canvasId, ctx, async (canvas, signal) => {
     const { claimed, replaced } = await claimNames(stage, identity, canvas, ctx, signal);
     const staged: StagedTable[] = [];
+    const sizes = new Map<string, TableSize>();
+    let longest = new Map<string, number>();
     try {
       for (const part of claimed) {
         const { name, description } = part;
         const [table] = staged;
         if ('schema' in part) {
+          const texts = part.schema.filter(({ type }) => type === 'VARCHAR');
+          longest = new Map(texts.map((column) => [column.name, 0]));
           // What follows the first table finishes even when the budget ends, so a replaced pair is never half new.
-          const { rowCount } = await canvas.registerTable(name, part.rows, {
+          const { rowCount } = await canvas.registerTable(name, measuredRows(part.rows, longest), {
             schema: part.schema,
             ...(!table && { signal }),
           });
+          sizes.set(name, sizeOfTable(part.schema.length, rowCount, longest));
           staged.push({ name, kind: 'table', rows: rowCount, description });
         } else {
           // A view reads its table by name and binds on every query, so the one already there fits the new table.
           if (!replaced.includes(name)) await canvas.registerView(name, part.select);
           const rows = (table?.rows ?? 0) * part.rowsPerTableRow;
+          // Its texts are those of the table.
+          sizes.set(name, sizeOfTable(part.columnCount, rows, longest));
           staged.push({ name, kind: 'view', rows, description });
         }
       }
-      await saveTableRecords(target.canvasId, recordsOf(claimed, identity), ctx);
+      await saveTableRecords(target.canvasId, recordsOf(claimed, identity, sizes), ctx);
     } catch (error) {
       const added = claimed.filter(({ name }) => !replaced.includes(name));
       await Promise.allSettled(added.map(({ name }) => canvas.drop(name)));

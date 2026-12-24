@@ -149,6 +149,7 @@ describe('a whole sheet', () => {
       study: 'GSE1',
       platform: 'GPL570',
       sourceDate: '2024-01-02',
+      size: expect.objectContaining({ columnCount: 10, otherChars: 0, rowCount: 1 }),
     });
   });
 

@@ -1,6 +1,6 @@
 # ncbi-geo-mcp-server - Directory Structure
 
-Generated on: 2026-12-24 09:48:58
+Generated on: 2026-12-24 12:32:29
 
 ```text
 ncbi-geo-mcp-server/
@@ -208,6 +208,9 @@ ncbi-geo-mcp-server/
 │   │   │   ├── sample-sheet-stage.ts
 │   │   │   ├── sql-functions.ts
 │   │   │   ├── sql-names.ts
+│   │   │   ├── sql-part.ts
+│   │   │   ├── sql-size.ts
+│   │   │   ├── sql-tree.ts
 │   │   │   ├── sql-value.ts
 │   │   │   ├── stage-writer.ts
 │   │   │   ├── staging-service.ts
@@ -224,6 +227,8 @@ ncbi-geo-mcp-server/
 │   │   │   ├── file-errors.ts
 │   │   │   ├── file-format.ts
 │   │   │   ├── file-url.ts
+│   │   │   ├── free-name.ts
+│   │   │   ├── leading-rows.ts
 │   │   │   ├── row-filter.ts
 │   │   │   ├── stack.ts
 │   │   │   ├── table-reader.ts
@@ -320,8 +325,7 @@ ncbi-geo-mcp-server/
 │   │   ├── static/
 │   │   │   ├── GSE1297-study.html
 │   │   │   ├── GSE3165-matrix.html
-│   │   │   ├── GSE64469-filelist.txt
-│   │   │   └── rnaseq_counts-GSE164nnn.html
+│   │   │   └── GSE64469-filelist.txt
 │   │   └── viewer/
 │   │       ├── deleted.html
 │   │       ├── GSE1297.self.txt
@@ -352,6 +356,7 @@ ncbi-geo-mcp-server/
 │   ├── integration/
 │   ├── services/
 │   │   ├── canvas/
+│   │   │   ├── caller-sql.test.ts
 │   │   │   ├── canvas-accessor.test.ts
 │   │   │   ├── common-value.test.ts
 │   │   │   ├── file-stage.test.ts

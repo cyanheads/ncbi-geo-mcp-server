@@ -122,7 +122,7 @@ The server serves it to MCP clients at `skill://ncbi-geo-guide/SKILL.md`.
 - CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not, by file name or URL; up to 200 names, of which the first 50 are read and the rest returned in `deferred`. Per-sample files with matching columns stack into one table
 - Returns rows as deposited (25 by default, up to 1,000), 50 columns unless `columns` or `column_limit` says otherwise (up to 5,000), each column's role, the sample it belongs to, and whole-file sums that leave out count rows for reads given to no gene
 - Filter rows with `genes` (up to 100) or `contains`; `sheet` and `header_row` handle workbooks and odd headers. Columns are matched to samples from their headers, without guessing at near matches, and the unmatched ones are reported
-- One call reads up to 100 MB of text files as stored (200 MB unpacked); a workbook can be up to 30 MB (400 MB unpacked)
+- One call reads up to 100 MB of text files as stored (200 MB unpacked); a workbook can be up to 30 MB (400 MB unpacked). A table can have up to 50,000 columns, and has to start within the first 10,000 lines
 
 ---
 
@@ -137,6 +137,7 @@ The server serves it to MCP clients at `skill://ncbi-geo-guide/SKILL.md`.
 
 - One read-only `SELECT` (DuckDB, up to 50,000 characters) over the tables of a `canvas_id`; `DESCRIBE` and `SUMMARIZE` of one table work too. Files and settings are not readable
 - 100 rows by default, up to 10,000; `truncated: true` means more follow. A reply holds at most 8 MB and 2,000 columns, else it fails `result_too_large`
+- SQL that builds more than 100,000 characters of text or lists from one row, or is very long once `*` and aliases are written out, is refused with what to change
 - Attribute columns are text (use `TRY_CAST`), and `COUNT` and other 64-bit integers come back as strings. Two queries run at a time; one that waits 20 seconds fails `rate_limited`
 
 ---

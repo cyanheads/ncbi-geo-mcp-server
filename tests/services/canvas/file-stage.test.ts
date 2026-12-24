@@ -127,6 +127,16 @@ describe('one file', () => {
       sourceFile: 'GSE1_x.txt.gz',
       sourceUrl: 'https://ftp.ncbi.nlm.nih.gov/geo/series/GSEnnn/GSE1/suppl/GSE1_x.txt.gz',
       sourceDate: '2023-05-06',
+      size: {
+        columnCount: 5,
+        otherChars: 0,
+        rowCount: 3,
+        texts: [
+          ['gene_id', 4],
+          ['constructor', 1],
+          ['c_1st_note', 1],
+        ],
+      },
     });
   });
 

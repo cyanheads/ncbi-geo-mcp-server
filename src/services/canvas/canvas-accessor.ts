@@ -9,6 +9,7 @@ import {
   type CanvasInstance,
   type DataCanvas,
 } from '@cyanheads/mcp-ts-core/canvas';
+import { config } from '@cyanheads/mcp-ts-core/config';
 import { JsonRpcErrorCode, McpError, serviceUnavailable } from '@cyanheads/mcp-ts-core/errors';
 import { callSignal, reasonOf, renameBudgetError } from '@/services/ncbi/call-budget.js';
 import { deleteTableRecords, tableRecords } from './table-metadata.js';
@@ -33,9 +34,49 @@ function requireCanvas(): DataCanvas {
   return dataCanvas;
 }
 
+/** How long a canvas is left alone after its last use, however many are asked for. No call lasts as long. */
+const MIN_IDLE_MS = 10 * 60 * 1000;
+
+/** When each canvas was last opened, the longest unused first. */
+const lastUses = new Map<string, { at: number; tenantId: string | undefined }>();
+
+function noteUse(canvasId: string, { tenantId }: Context): void {
+  const now = Date.now();
+  lastUses.delete(canvasId);
+  lastUses.set(canvasId, { at: now, tenantId });
+  for (const [each, { at }] of lastUses) {
+    if (now - at < config.canvas.ttlMs) break;
+    lastUses.delete(each);
+  }
+}
+
+/** Drops the tenant's canvas that was unused for longest. `false` when each was used in the last ten minutes. */
+async function dropLongestUnused(ctx: Context): Promise<boolean> {
+  for (const [canvasId, { at, tenantId }] of lastUses) {
+    if (tenantId !== ctx.tenantId || Date.now() - at < MIN_IDLE_MS) continue;
+    lastUses.delete(canvasId);
+    if (await requireCanvas().drop(canvasId, ctx)) return true;
+  }
+  return false;
+}
+
+/** Opens a canvas. A new one takes the place of the longest unused when the tenant can have no more. */
+async function open(canvasId: string | undefined, ctx: Context): Promise<CanvasInstance> {
+  for (;;) {
+    try {
+      const canvas = await requireCanvas().acquire(canvasId, ctx, { signal: callSignal(ctx) });
+      noteUse(canvas.canvasId, ctx);
+      return canvas;
+    } catch (error) {
+      const isFull = reasonOf(error) === 'canvas_capacity_exhausted';
+      if (!isFull || !(await dropLongestUnused(ctx))) throw error;
+    }
+  }
+}
+
 async function acquire(canvasId: string | undefined, ctx: Context): Promise<CanvasInstance> {
   try {
-    return await requireCanvas().acquire(canvasId, ctx, { signal: callSignal(ctx) });
+    return await open(canvasId, ctx);
   } catch (error) {
     // How the framework reports that DuckDB is not installed, which it finds out on the first canvas.
     const notInstalled =
@@ -160,5 +201,6 @@ export async function dropTable(canvasId: string, table: string, ctx: Context): 
 
 /** Destroys a canvas and frees its place under the deployment's limit. */
 export async function dropCanvas(canvasId: string, ctx: Context): Promise<void> {
+  lastUses.delete(canvasId);
   await requireCanvas().drop(canvasId, ctx);
 }

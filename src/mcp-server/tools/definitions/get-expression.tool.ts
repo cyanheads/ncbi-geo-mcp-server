@@ -195,7 +195,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     {
       reason: 'canvas_capacity_exhausted',
       code: JsonRpcErrorCode.RateLimited,
-      when: 'No room for a new canvas',
+      when: 'No room for a new canvas, and every one was used in the last 10 minutes',
       retryable: true,
       recovery: 'Pass a canvas_id you already hold, or call again without stage.',
       thrownBy: 'service',

@@ -102,7 +102,7 @@ function describeTable(
   record: TableRecord | undefined,
   columnLimit: number,
 ): DescribedTable {
-  const { labels: pairs, identity, partner, ...source }: Partial<TableRecord> = record ?? {};
+  const { labels: pairs, identity, partner, size, ...source }: Partial<TableRecord> = record ?? {};
   const labels = new Map(pairs);
   return {
     ...source,

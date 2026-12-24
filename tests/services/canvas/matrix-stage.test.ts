@@ -115,15 +115,18 @@ describe('a whole matrix', () => {
       scale: 'unknown',
       identity: expect.any(String),
     };
+    const size = { otherChars: 0, texts: expect.arrayContaining([['feature_id', 2]]) };
     expect(records.get('gse1_gpl570_wide')).toEqual({
       ...source,
       kind: 'table',
       partner: 'gse1_gpl570',
+      size: { ...size, columnCount: 6, rowCount: 3 },
     });
     expect(records.get('gse1_gpl570')).toEqual({
       ...source,
       kind: 'view',
       partner: 'gse1_gpl570_wide',
+      size: { ...size, columnCount: 5, rowCount: 9 },
     });
   });
 });

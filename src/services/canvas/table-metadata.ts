@@ -5,6 +5,7 @@
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import type { MatrixRef } from '@/services/ncbi/types.js';
+import type { TableSize } from './sql-size.js';
 
 /** What {@link TableRecord} says about a table's source. Absent fields are unknown or do not apply. */
 export interface TableSource {
@@ -31,6 +32,7 @@ export interface TableRecord extends TableSource {
   kind: 'table' | 'view';
   /** The view over a wide table, or the wide table under a view. One is dropped with the other. */
   partner?: string;
+  size: TableSize;
 }
 
 /** No canvas outlives seven days under the framework's default cap. */
