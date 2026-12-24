@@ -396,8 +396,15 @@ describe('a statement that is refused', () => {
       ValidationError,
       'read-only SELECT',
     ],
+    ["SELECT 'a\0b'", 'invalid_sql', ValidationError, 'Fix the SQL the message names'],
     [
-      "SELECT string_agg(repeat('x', 1000), '') FROM range(1000000)",
+      'SELECT 1; SELECT repeat(gsm, 2) FROM gse1_samples',
+      'denied_function',
+      ValidationError,
+      'staged',
+    ],
+    [
+      'SELECT array_agg(range) FROM range(100000000)',
       'out_of_memory',
       JsonRpcErrorCode.DatabaseError,
       'approx_quantile needs far less memory',
@@ -431,9 +438,162 @@ describe('a statement that is refused', () => {
       'denied_function_in_plan',
       'sql_read_only',
       'plan_operator_not_allowed',
+      'result_too_large',
       'out_of_memory',
+      'rate_limited',
       'call_timed_out',
     ]);
+  });
+
+  it('is refused by the schema over 50,000 characters', async () => {
+    const { canvas_id } = await newCanvas();
+    const sql = (length: number) => `SELECT 1 AS n --${'x'.repeat(length - 16)}`;
+    expect((await query({ canvas_id, sql: sql(50_000) })).data.rows).toEqual([{ n: 1 }]);
+    const { success, error } = dataframeQueryTool.input.safeParse({ canvas_id, sql: sql(50_001) });
+    expect(success).toBe(false);
+    expect(error?.issues[0]?.message).toContain('Join a staged table');
+  });
+});
+
+describe('a function whose result is not in proportion to the data', () => {
+  /** What the message offers in its place. */
+  const REFUSED: [string, string][] = [
+    ["SELECT repeat('x', 100000000) AS t", ''],
+    ['SELECT "REPEAT"(\'x\', 3)', ''],
+    ["SELECT ('x').repeat(3)", ''],
+    ["SELECT main.repeat('x', 3)", ''],
+    ["WITH a AS (SELECT 1 AS n WHERE rpad('x', 9) = 'x') SELECT * FROM a", 'pads a short text'],
+    ["SELECT list_transform([1, 2], lambda x: lpad('a', x))", 'pads a short text'],
+    ["SELECT printf('%.2f', value) FROM gse1_gpl570", 'round(x, 1)'],
+    ["SELECT format('{:.2f}', value) FROM gse1_gpl570", 'round(x, 1)'],
+    ['SELECT unnest(range(3))', 'FROM range(1, 10) AS series(n)'],
+    ['SELECT gsm, generate_series(1, 3) FROM gse1_samples', 'FROM range(1, 10) AS series(n)'],
+    ['SELECT * FROM histogram_values(gse1_gpl570, value)', 'histogram works in the SELECT list'],
+    ["SELECT list_aggregate([1, 2], 'sum')", 'list_sum'],
+    ['SELECT list_reduce([1, 2], lambda x, y: x + y)', 'list_sum'],
+    ["SELECT levenshtein(title, 'Liver') FROM gse1_samples", 'jaro_winkler_similarity'],
+    ['SELECT approx_top_k(gsm, 3) FROM gse1_samples', 'GROUP BY'],
+    ["SELECT * FROM query('SELECT 1')", ''],
+  ];
+
+  it.each(REFUSED)('is refused: %j', async (sql, instead) => {
+    const { canvas_id } = await stageStudy();
+    const { failure, text } = await query({ canvas_id, sql });
+    expect(failure).toMatchObject({
+      code: JsonRpcErrorCode.ValidationError,
+      data: { reason: 'denied_function' },
+    });
+    expect(failure?.message).toContain('is not available');
+    expect(failure?.data.recovery?.hint).toContain(instead);
+    expect(text).toContain('Recovery: ');
+  });
+
+  it.each<[string, unknown[]]>([
+    ['SELECT n FROM range(1, 4) AS series(n)', [{ n: '1' }, { n: '2' }, { n: '3' }]],
+    ['SELECT n FROM generate_series(1, 2) AS series(n)', [{ n: '1' }, { n: '2' }]],
+    [
+      "SELECT histogram(gsm) AS h FROM gse1_samples WHERE gsm = 'GSM1'",
+      [{ h: [{ key: 'GSM1', value: '1' }] }],
+    ],
+    ['SELECT list_sum([1, 2]) AS n, list_median([1, 2, 9]) AS m', [{ n: '3', m: 2 }]],
+    [
+      "SELECT right(concat('00', 7), 2) AS pad, concat(round(12.345, 1), '%') AS share",
+      [{ pad: '07', share: '12.3%' }],
+    ],
+    // The names alone mean nothing.
+    [
+      "SELECT 'repeat(1)' AS repeat, 1 AS lpad -- repeat('x', 9)",
+      [{ repeat: 'repeat(1)', lpad: 1 }],
+    ],
+    ['SELECT query.range FROM range(1) AS query', [{ range: '0' }]],
+  ])('leaves alone %j', async (sql, rows) => {
+    const { canvas_id } = await stageStudy();
+    expect((await query({ canvas_id, sql })).data.rows).toEqual(rows);
+  });
+
+  it('counts the ways to group, up to 64', async () => {
+    const { canvas_id } = await newCanvas();
+    const cube = (columns: number) => {
+      const names = Array.from({ length: columns }, (_, index) => `c${index}`);
+      const ones = names.map((name) => `1 AS ${name}`);
+      return `SELECT ${names}, COUNT(*) AS n FROM (SELECT ${ones}) GROUP BY CUBE (${names})`;
+    };
+    expect((await query({ canvas_id, sql: cube(6) })).data.rowCount).toBe(64);
+    const { failure } = await query({ canvas_id, sql: cube(7) });
+    expect(failure).toMatchObject({
+      message: 'The SQL groups in 128 ways, and one query can group in 64.',
+      data: { reason: 'invalid_sql', recovery: { hint: expect.stringContaining('GROUPING SETS') } },
+    });
+  });
+});
+
+describe('a result too large for one reply', () => {
+  const HINT = 'Name the columns you need, lower limit, or aggregate in SQL.';
+  const { ValidationError } = JsonRpcErrorCode;
+
+  it('is refused for its rows, with their size, and read with a lower limit', async () => {
+    const { canvas_id } = await newCanvas();
+    // 100,000 characters a row.
+    const text = "(SELECT string_agg(md5(m::VARCHAR), '') FROM range(3125) AS s(m))";
+    const sql = `SELECT n, ${text} AS t FROM range(200) AS r(n) ORDER BY n`;
+    const refused = await query({ canvas_id, sql });
+    expectFailure(refused, ValidationError, 'result_too_large', HINT);
+    expect(refused.failure?.message).toBe(
+      'These 100 rows hold 10 MB, and one call returns at most 8 MB.',
+    );
+    const { data } = await query({ canvas_id, sql, limit: 70 });
+    expect(data).toMatchObject({ rowCount: 70, truncated: true });
+    expect(data.rows.at(-1)).toMatchObject({ n: '69' });
+  });
+
+  it('is refused for one row', async () => {
+    const { canvas_id } = await newCanvas();
+    const sql = "SELECT string_agg(md5(n::VARCHAR), '') AS t FROM range(1000000) AS r(n)";
+    const refused = await query({ canvas_id, sql });
+    expectFailure(refused, ValidationError, 'result_too_large', HINT);
+    expect(refused.failure?.message).toBe(
+      'This row holds 32 MB, and one call returns at most 8 MB.',
+    );
+  });
+
+  it('counts the names of the columns, which each row repeats', async () => {
+    const { canvas_id } = await newCanvas();
+    const name = 'n'.repeat(5000);
+    const sql = `SELECT 1 AS ${name} FROM range(2000)`;
+    expect((await query({ canvas_id, sql, limit: 1500 })).data.rowCount).toBe(1500);
+    expectFailure(
+      await query({ canvas_id, sql, limit: 2000 }),
+      ValidationError,
+      'result_too_large',
+      HINT,
+    );
+  });
+
+  it('is refused over 2,000 columns', async () => {
+    const { canvas_id } = await newCanvas();
+    const wide = (columns: number) =>
+      `SELECT ${Array.from({ length: columns }, (_, index) => `${index} AS a${index}`)}`;
+    const { data } = await query({ canvas_id, sql: wide(2000) });
+    expect(data.columns).toHaveLength(2000);
+    expect(data.rows[0]).toMatchObject({ a0: 0, a1999: 1999 });
+    const refused = await query({ canvas_id, sql: wide(2001) });
+    expectFailure(refused, ValidationError, 'result_too_large', HINT);
+    expect(refused.failure?.message).toBe(
+      'This SELECT returns more than 2,000 columns, the most one call returns.',
+    );
+  });
+});
+
+describe('an error in the SQL', () => {
+  it('quotes the caller’s line, or none', async () => {
+    const { canvas_id } = await stageStudy();
+    const unknown = await query({ canvas_id, sql: 'SELECT nope\nFROM gse1_samples' });
+    expect(unknown.failure?.message).toContain('LINE 1: SELECT nope');
+    const failed = await query({ canvas_id, sql: "SELECT 'x'::DOUBLE FROM gse1_samples" });
+    expect(failed.failure).toMatchObject({ data: { reason: 'sql_execution_error' } });
+    for (const { failure } of [unknown, failed]) {
+      expect(JSON.stringify(failure)).not.toMatch(/cells|DESCRIBE|json_serialize/);
+    }
   });
 });
 
@@ -482,6 +642,29 @@ describe('a canvas that cannot answer', () => {
       'canvas_unavailable',
       'Page the results of ncbigeo_get_samples, ncbigeo_get_expression, or ncbigeo_read_file',
     );
+  });
+});
+
+describe('queries at the same time', () => {
+  it('run two at once, and a third fails after 20 seconds in line', async () => {
+    const slow = 'SELECT SUM(a.range * b.range) FROM range(100000000) a, range(1000000) b';
+    const { canvas_id } = await newCanvas();
+    const callers = [new AbortController(), new AbortController()];
+    const running = callers.map(({ signal }) =>
+      callTool(dataframeQueryTool, { canvas_id, sql: slow }, { signal }),
+    );
+    await clock.tick();
+    const third = callTool(dataframeQueryTool, { canvas_id, sql: 'SELECT 1 AS n' });
+    await clock.advance(20_000);
+    expectFailure(
+      await third,
+      JsonRpcErrorCode.RateLimited,
+      'rate_limited',
+      'Wait the number of seconds in retryAfter',
+    );
+    for (const caller of callers) caller.abort();
+    await Promise.all(running);
+    expect((await query({ canvas_id, sql: 'SELECT 1 AS n' })).data.rows).toEqual([{ n: 1 }]);
   });
 });
 

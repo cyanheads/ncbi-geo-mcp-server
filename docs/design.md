@@ -224,7 +224,7 @@ Per-term counts come from `translationstack` in the same response and cover ever
 
 A sample in several studies counts once in `total` and once per study row. Rows can add up to more than `total`.
 
-**Own errors:** `no_filter` (recovery: `Pass at least one of attributes, source, query, studies, or platform.`), `unknown_field_tag`, `unreadable_query`, `unknown_study_type`, `ambiguous_platform`, `unknown_platform`, `unsearchable_text`, `empty_range`, `missing_attribute_name`, `invalid_date`.
+**Own errors:** `no_filter` (recovery: `Pass at least one of attributes, source, query, studies, or platform.`), `unknown_field_tag`, `unreadable_query`, `unknown_study_type`, `ambiguous_platform`, `unknown_platform`, `unsearchable_text`, `empty_range`, `missing_attribute_name`, `invalid_date`, `invalid_accession` (a value in `studies` that is not a GSE).
 
 **Notices:** the attribute, narrowest-filter, and phrase fragments above. On zero hits with `attributes`: `Try the value in source or query, since submitters often write it there.` Any row with `complete: false`: `Counts cover the {scanned} samples read. For one study's exact count, pass its accession in studies.`
 
@@ -260,7 +260,7 @@ A miss is a result, not an error. `guidance` per outcome:
 
 ### ncbigeo_get_samples
 
-> Get the sample sheet of a study, or of a list of GSM accessions: one row per sample with every attribute the submitter gave, plus how each attribute varies. Pass study, samples, or both. In a two-channel array study attribute keys start with ch1: or ch2:, and which channel is the reference differs by study. Group labels are sometimes only in titles.
+> Get the sample sheet of a study, or of a list of GSM accessions: one row per sample with every attribute the submitter gave, plus how each attribute varies. Pass study, samples, or both. In a two-channel array study, attribute keys start with ch1: or ch2:, and which channel is the reference differs by study. Group labels are sometimes only in titles.
 
 | Param | Type | Notes |
 |:--|:--|:--|
@@ -448,7 +448,13 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 
 > Run one read-only SQL SELECT (DuckDB) over the tables on a canvas. Attribute columns are text, so use TRY_CAST(ch1_age AS DOUBLE) for numbers. COUNT and other 64-bit integers come back as strings. When truncated is true, add ORDER BY with LIMIT and OFFSET to read on.
 
-**Inputs:** `canvas_id`, `sql` (both required), `limit`. **Output:** `columns[]`, `rows[]`, `rowCount`, `truncated`, `dataNotice`. `truncated` is also `true` when a `LIMIT` that ends the SQL cut the result, which takes a count written as a number. A column named `__proto__` fails `invalid_sql`, since DuckDB's client loses its values.
+**Inputs:** `canvas_id`, `sql` (both required; `sql` at most 50,000 characters), `limit`. **Output:** `columns[]`, `rows[]`, `rowCount`, `truncated`, `dataNotice`. `truncated` is also `true` when a `LIMIT` that ends the SQL cut the result, which takes a count written as a number. A column named `__proto__` fails `invalid_sql`, since DuckDB's client loses its values.
+
+`src/services/canvas/caller-sql.ts` runs the SQL:
+
+- One reply holds at most 8 MB, counted over the column names and the values of every row as text, and 2,000 columns. More of either fails `result_too_large` with the size. DuckDB measures the page itself, so rows over the limit never reach the server's memory. A wide matrix of 8,000 samples is read by naming columns, or from the table with one row per value.
+- Two queries run at once per process, and one that waits 20 seconds fails `rate_limited`. A query that outlasts its call keeps its slot until DuckDB stops.
+- Functions whose result is not in proportion to the staged data fail `denied_function` before DuckDB prepares the statement, with what does the same as the hint: `lpad`, `printf`, `repeat`, `list_reduce`, and the others in `sql-functions.ts`. `range` and `generate_series` work in place of a table. A statement may group in 64 ways, which `CUBE` over seven columns exceeds.
 
 **Errors:** `canvas_unavailable`, `canvas_not_found`, `call_timed_out`, plus these thrown by the framework's SQL gate and engine. Each arrives with the framework's own hint, except three whose hints name things this server does not have and are replaced, and `out_of_memory`, which the framework throws without a reason:
 
@@ -459,7 +465,10 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 | `sql_execution_error` | `ValidationError` | `Wrap the failing conversion in TRY_CAST, or filter out the rows the message names.` |
 | `out_of_memory` | `DatabaseError` | `Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.` |
 | `non_select_statement`, `multi_statement` | `ValidationError` | `Send exactly one SELECT statement over the staged tables.` |
-| `denied_function`, `denied_function_in_plan`, `sql_read_only`, `plan_operator_not_allowed` | `ValidationError` | `Query only the staged tables with ordinary SELECT features; files and settings are not readable.` |
+| `denied_function` | `ValidationError` | `Query only the staged tables, without the function the message names; files and settings are not readable.` |
+| `denied_function_in_plan`, `sql_read_only`, `plan_operator_not_allowed` | `ValidationError` | `Query only the staged tables with ordinary SELECT features; files and settings are not readable.` |
+| `result_too_large` | `ValidationError` | `Name the columns you need, lower limit, or aggregate in SQL. A staged matrix also has a table with one row per value.` |
+| `rate_limited` | `RateLimited` | `Wait the number of seconds in retryAfter, then repeat the same call.` |
 
 ### ncbigeo_dataframe_drop
 
@@ -738,7 +747,7 @@ Description: `Judge GEO data before concluding from ncbigeo_* results. Covers wh
 Nothing in the server instructions is repeated here.
 
 - **Scope:** what the server reads and only lists; keyless.
-- **Identifiers:** where GSE, GSM, GPL, GDS, attribute keys, feature IDs, and canvas IDs come from.
+- **Identifiers:** where GSE, GSM, GPL, GDS, attribute keys, row IDs, and file names come from.
 - **Gates**
   - Before saying a study has no data: check `submitterTables` and per-sample files, not only standard matrices.
   - Before counting samples across studies: drop samples that several studies share, and read `complete` on `ncbigeo_search_samples` rows.
@@ -750,7 +759,7 @@ Nothing in the server instructions is repeated here.
   - Low `columnTotal`: treat the sample as a failed library before trusting its values.
   - Unmatched table columns: look up `skippedAccessions` before guessing whose they are.
   - `not_measured`, `not_checked`, private, and deleted are four different answers.
-- **Workflows:** paper to gene value; trait to samples to studies; submitter table with unmatched columns; one sample sheet from several studies on one canvas; the canvas paragraph.
+- **Workflows:** paper to gene values; submitter table with unmatched columns; trait to a cohort across studies on one canvas; a gene against a measurement; SQL table names.
 - **References:** `references/attribute-names.md`, common alternative names (sex and gender; tissue, tissue type, and organ; cell line and cell type) and Entrez field tags.
 
 ## Workflow Analysis

@@ -12,9 +12,10 @@ import { requiredCanvasIdInput } from '@/mcp-server/tools/inputs.js';
 import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
 import { blocks, type Cell, table } from '@/mcp-server/tools/shared-output.js';
 import { cell, DATA_NOTICE, dataNoticeField } from '@/mcp-server/tools/submitter-text.js';
-import { withCanvas } from '@/services/canvas/canvas-accessor.js';
+import { readSql } from '@/services/canvas/caller-sql.js';
 
 const ROW_CAP = 10_000;
+const SQL_CAP = 50_000;
 
 const rowLimit = countLimit({
   field: 'limit',
@@ -23,7 +24,7 @@ const rowLimit = countLimit({
   description: 'Rows to return.',
 });
 
-/** The keys DuckDB gives a row: a second column named `gsm` is `gsm:1`. */
+/** The keys of a row: a second column named `gsm` is `gsm:1`. */
 function rowKeys(columns: readonly string[]): string[] {
   const uses = new Map<string, number>();
   return columns.map((name) => {
@@ -71,7 +72,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     {
       reason: 'invalid_sql',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Syntax error, an unknown column or function, or a result column named __proto__',
+      when: 'Syntax error, an unknown column or function, too many groupings, or a result column named __proto__',
       recovery: 'Fix the SQL the message names. Column names are in ncbigeo_dataframe_describe.',
       thrownBy: 'service',
     },
@@ -100,9 +101,9 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     {
       reason: 'denied_function',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'The SQL calls a function that reads files or settings, or runs SQL from a string',
+      when: 'The SQL calls a function that reads files or settings, runs SQL from a string, or is not available here',
       recovery:
-        'Query only the staged tables with ordinary SELECT features; files and settings are not readable.',
+        'Query only the staged tables, without the function the message names; files and settings are not readable.',
       thrownBy: 'service',
     },
     {
@@ -130,11 +131,27 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
       thrownBy: 'service',
     },
     {
+      reason: 'result_too_large',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The rows hold more than 8 MB, or there are more than 2,000 columns',
+      recovery:
+        'Name the columns you need, lower limit, or aggregate in SQL. A staged matrix also has a table with one row per value.',
+      thrownBy: 'service',
+    },
+    {
       reason: 'out_of_memory',
       code: JsonRpcErrorCode.DatabaseError,
       when: 'The query needs more memory than one canvas has',
       recovery:
         'Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'rate_limited',
+      code: JsonRpcErrorCode.RateLimited,
+      when: 'Other queries kept this one waiting for 20 seconds',
+      retryable: true,
+      recovery: 'Wait the number of seconds in retryAfter, then repeat the same call.',
       thrownBy: 'service',
     },
     {
@@ -151,6 +168,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     canvas_id: requiredCanvasIdInput,
     sql: z
       .string()
+      .max(SQL_CAP, 'At most 50,000 characters. Join a staged table instead of listing its values.')
       .describe(
         'One SELECT over the tables of the canvas. Table and column names come from ncbigeo_dataframe_describe. DESCRIBE and SUMMARIZE of one table work too.',
       ),
@@ -180,16 +198,12 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     const notices = new Notices();
     const limit = rowLimit.apply(input.limit, notices);
     const page = planPage(input.sql, limit);
-    const {
-      columns,
-      rows,
-      truncated = false,
-    } = await withCanvas(input.canvas_id, ctx, (canvas, signal) =>
-      canvas.query(page.sql, { rowLimit: page.rowLimit, signal }),
-    ).catch((error: unknown) => {
-      throw dataframeError(error);
-    });
-    // DuckDB's client gives a row as an object, where a value under this name is lost.
+    const { columns, truncated, ...result } = await readSql(input.canvas_id, page, ctx).catch(
+      (error: unknown) => {
+        throw dataframeError(error);
+      },
+    );
+    // A row is returned as an object, where a value under this name is lost.
     if (columns.includes('__proto__')) {
       throw validationError(
         'A column of the result is named __proto__, and its values cannot be returned.',
@@ -199,6 +213,10 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
         },
       );
     }
+    const keys = rowKeys(columns);
+    const rows = result.rows.map((values) =>
+      Object.fromEntries(keys.map((key, index) => [key, values[index]])),
+    );
 
     if (truncated) {
       notices.add(
@@ -214,7 +232,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     }
     notices.write(ctx);
     return {
-      columns: rowKeys(columns),
+      columns: keys,
       rows,
       rowCount: rows.length,
       truncated,

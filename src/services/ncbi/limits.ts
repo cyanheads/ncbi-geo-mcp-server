@@ -23,6 +23,15 @@ export const MAX_QUEUE_WAIT_MS = 20_000;
 /** Files read at once, per process, under the limits below. */
 export const MAX_LARGE_READS = 2;
 
+/** Queries of callers run at once, per process. */
+export const MAX_SQL_QUERIES = 2;
+
+/** What one query returns, by its column names and values as text. */
+export const MAX_SQL_BYTES = 8_000_000;
+
+/** Columns one query returns. */
+export const MAX_SQL_COLUMNS = 2_000;
+
 /** Bytes of a file as stored on the server, and after gunzip. */
 export interface ByteLimits {
   decodedBytes: number;
