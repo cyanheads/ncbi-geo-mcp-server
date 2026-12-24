@@ -11,6 +11,7 @@ import type { GeneSearch } from './file-genes.js';
 import type { FileReads } from './file-reads.js';
 import { addGreekNameNotice } from './greek-names.js';
 import type { Notices } from './notices.js';
+import { addStemLoopNotices } from './stem-loops.js';
 
 /** Files that are not in the result, and a sheet name that some of those that are had no use for. */
 export function addFileNotices(
@@ -67,7 +68,7 @@ export function addMatchNotices(match: SampleMatch | undefined, notices: Notices
 
 /** Genes without a row, by the reason, and those found under another name. */
 export function addGeneNotices(
-  { matches, byAlias }: Pick<GeneSearch, 'matches' | 'byAlias'>,
+  { matches, byAlias, stemLoops }: Pick<GeneSearch, 'matches' | 'byAlias' | 'stemLoops'>,
   notices: Notices,
 ): void {
   const inputsWith = (status: (typeof matches)[number]['status']) =>
@@ -79,9 +80,7 @@ export function addGeneNotices(
   if (absent) notices.add(`No row names ${absent}, which is not zero expression.`);
   const unsearched = inputsWith('not_searchable');
   if (unsearched) {
-    notices.add(
-      `Whether the file has ${unsearched} is not known. Use contains with an identifier as the file writes it.`,
-    );
+    notices.add(`Whether the file has ${unsearched} is not known.`);
   }
   addGreekNameNotice(
     matches.filter(({ status }) => status === 'unknown_gene').map(({ input }) => input),
@@ -92,6 +91,40 @@ export function addGeneNotices(
       `Found by an alias alone: ${byAlias.join(', ')}. Another gene can have that name, so check identifiers in geneMatches.`,
     );
   }
+  addStemLoopNotices(stemLoops, notices);
+}
+
+/**
+ * What leaves no row when it is `contains`, and what the files call their rows. Said when no row is selected, and when
+ * a gene could not be looked for: either way an identifier as written is what to call again with.
+ */
+export function addIdentifierNotice(
+  search: Pick<GeneSearch, 'matches' | 'rows'> | undefined,
+  contains: string | undefined,
+  { matchedRows, totalRows }: { matchedRows: number; totalRows: number },
+  columns: readonly FileColumn[],
+  notices: Notices,
+): void {
+  const isUnsearched = search?.matches.some(({ status }) => status === 'not_searchable');
+  if (totalRows === 0 || (matchedRows > 0 && !isUnsearched)) return;
+  if (matchedRows === 0 && contains !== undefined && (!search || search.rows.length > 0)) {
+    notices.add(`No row${search ? ' of these genes' : ''} has "${contains}" in any cell.`);
+  }
+  const named = columns.flatMap(({ name, examples = [] }) => {
+    const [shortest] = examples.toSorted((a, b) => a.length - b.length);
+    return shortest === undefined ? [] : [{ name, shortest }];
+  });
+  if (named.length === 0) {
+    notices.add(
+      'The file shows no identifier to go by. Call again without genes and contains to see its rows.',
+    );
+    return;
+  }
+  const names = named.map(({ name }) => name).join(', ');
+  const examples = named.map(({ shortest }) => shortest).join(', ');
+  notices.add(
+    `${named.length === 1 ? `Column ${names} holds` : `Columns ${names} hold`} identifiers such as ${examples}. Use contains with one of them.`,
+  );
 }
 
 /** Cells whose value is not what the submitter had, and rows that are no part of a sum. */

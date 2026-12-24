@@ -10,7 +10,7 @@ import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureJson } from '../../helpers/fixtures.js';
 import { found, type SummaryFields, summaries, summary } from '../../helpers/geo-answers.js';
 import { stalled, useNcbi } from '../../helpers/ncbi-router.js';
-import { paperLinks, searchesSent } from '../../helpers/search-answers.js';
+import { paperLinks, paperRecords, searchesSent } from '../../helpers/search-answers.js';
 import { useServices } from '../../helpers/services.js';
 
 const clock = useFakeClock();
@@ -320,10 +320,15 @@ describe('studiesForPaper', () => {
     '34022129',
     ' PMID: 34022129 ',
     'pmid34022129',
+    'PMID 34022129',
     '034022129',
     'https://pubmed.ncbi.nlm.nih.gov/34022129/',
     'pubmed.ncbi.nlm.nih.gov/34022129#abstract',
     'https://www.ncbi.nlm.nih.gov/pubmed/34022129?dopt=Abstract',
+    'HTTP://ncbi.nlm.nih.gov/pubmed/34022129',
+    '(PMID: 34022129)',
+    '[34022129]',
+    '"34022129".',
   ])('reads %j as a PMID and gives its studies', async (publication) => {
     ncbi.eutils('elink', {}, paperLinks);
     expect(await studiesFor(publication)).toEqual({
@@ -343,6 +348,8 @@ describe('studiesForPaper', () => {
     ['doi:10.1016/j.stem.2021.04.028.', '10.1016/j.stem.2021.04.028'],
     ['DOI: 10.1016/j.stem.2021.04.028', '10.1016/j.stem.2021.04.028'],
     ['https://doi.org/10.1016/j.stem.2021.04.028', '10.1016/j.stem.2021.04.028'],
+    ['doi.org/10.1016/j.stem.2021.04.028', '10.1016/j.stem.2021.04.028'],
+    ['10.1234/PMC1929138', '10.1234/PMC1929138'],
     ['http://dx.doi.org/10.1016/j.stem.2021.04.028?via=ihub#x', '10.1016/j.stem.2021.04.028'],
     ['10.1016/S0092–8674(00)81683–9', '10.1016/S0092-8674(00)81683-9'],
     ['https://doi.org/10.1016/S0092-8674%2800%2981683-9', '10.1016/S0092-8674(00)81683-9'],
@@ -391,6 +398,115 @@ describe('studiesForPaper', () => {
     expect(ncbi.requests().at(-1)?.params.id).toBe('36213965,34022129');
   });
 
+  it('does not say that PubMed lacks a DOI it counted and did not list', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found([], { total: 1 }));
+    const read = services.entrez.studiesForPaper('10.1234/unlisted', testContext());
+    expect(await clock.settle(outcome(read))).toMatchObject({
+      data: { reason: 'upstream_unavailable' },
+    });
+  });
+
+  it.each([
+    'PMC8126605',
+    'pmc8126605',
+    ' PMC 8126605 ',
+    'PMC08126605',
+    'PMCID: PMC8126605',
+    'PMC ID PMC8126605.',
+    'pmc-id: PMC8126605;',
+    'PMCID:8126605',
+    'pmc:PMC8126605',
+    'PMC8126605.1',
+    '(PMCID: PMC8126605.2)',
+    '“PMC8126605”',
+    'PMC\u00a08126605',
+    'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8126605/',
+    'http://ncbi.nlm.nih.gov/pmc/articles/PMC8126605',
+    'www.ncbi.nlm.nih.gov/labs/pmc/articles/PMC8126605/#Sec12',
+    'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8126605.1/pdf/main.pdf',
+    'https://pmc.ncbi.nlm.nih.gov/articles/PMC8126605/',
+    'pmc.ncbi.nlm.nih.gov/articles/pmc8126605?report=classic',
+    'https://pmc.ncbi.nlm.nih.gov/articles/PMC8126605/pdf/nihms-1693453.pdf',
+    '<https://pmc.ncbi.nlm.nih.gov/articles/PMC8126605.1>.',
+    'https://europepmc.org/article/PMC/PMC8126605',
+    'https://www.europepmc.org/article/pmc/pmc8126605#abstract',
+    'europepmc.org/article/PMC/8126605',
+    'https://europepmc.org/articles/PMC8126605?pdf=render',
+    'https://europepmc.org/articles/PMC8126605/bin/table1.xlsx',
+  ])('reads the PMCID in %j', async (publication) => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found(['34022129']));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '34022129': 'PMC8126605' }));
+    ncbi.eutils('elink', {}, paperLinks);
+    expect(await studiesFor(publication)).toEqual({
+      pmid: '34022129',
+      pmcid: 'PMC8126605',
+      accessions: ['GSE165477', 'GSE164073'],
+    });
+    const [search, records, links] = ncbi.requests();
+    expect(search?.params.term).toBe('"PMC8126605"[aid]');
+    expect(records?.params.id).toBe('34022129');
+    expect(links?.params.id).toBe('34022129');
+  });
+
+  it.each([
+    'PMID: 34022129.',
+    '(PMID 34022129)',
+    'https://pmc.ncbi.nlm.nih.gov/articles/pmid/34022129/',
+    'https://www.ncbi.nlm.nih.gov/pmc/articles/pmid/34022129',
+    'https://europepmc.org/article/MED/34022129',
+    'https://europepmc.org/abstract/med/34022129?x=1',
+  ])('reads the PMID in %j', async (publication) => {
+    ncbi.eutils('elink', {}, paperLinks);
+    expect(await studiesFor(publication)).toMatchObject({ pmid: '34022129' });
+    expect(ncbi.requests()).toHaveLength(1);
+  });
+
+  it('takes only the paper whose own PMCID was asked for', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found(['39041813', '34022129', '11111111']));
+    const papers = { '39041813': 'PMC11370257', '34022129': 'PMC100', '11111111': undefined };
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords(papers));
+    ncbi.eutils('elink', {}, paperLinks);
+    expect(await studiesFor('PMC100')).toMatchObject({ pmid: '34022129', pmcid: 'PMC100' });
+    expect(ncbi.requests().at(-1)?.params.id).toBe('34022129');
+  });
+
+  it('takes it although another candidate has no summary', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found(['39041813', '34022129'], { total: 900 }));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '34022129': 'PMC100' }));
+    ncbi.eutils('elink', {}, paperLinks);
+    expect(await studiesFor('PMC100')).toMatchObject({ pmid: '34022129' });
+  });
+
+  it('has no PMID for a PMCID that no candidate has', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found(['39041813']));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '39041813': 'PMC11370257' }));
+    expect(await studiesFor('PMC100')).toEqual({ pmcid: 'PMC100', accessions: [] });
+    expect(ncbi.requests()).toHaveLength(2);
+  });
+
+  it('has no PMID for a PMCID that PubMed does not have, after one request', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found([]));
+    expect(await studiesFor('PMC99999999')).toEqual({ pmcid: 'PMC99999999', accessions: [] });
+    expect(ncbi.requests()).toHaveLength(1);
+  });
+
+  it.each([
+    ['a candidate has no summary', found(['39041813']), paperRecords({})],
+    [
+      'there are more candidates than it read',
+      found(['39041813'], { total: 2 }),
+      paperRecords({ '39041813': 'PMC11370257' }),
+    ],
+    ['the candidates are not listed', found([], { total: 1 }), paperRecords({})],
+  ])('does not say that PubMed lacks a PMCID when %s', async (_case, candidates, records) => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, candidates);
+    ncbi.eutils('esummary', { db: 'pubmed' }, records);
+    const read = services.entrez.studiesForPaper('PMC100', testContext());
+    expect(await clock.settle(outcome(read))).toMatchObject({
+      data: { reason: 'upstream_unavailable' },
+    });
+  });
+
   it('has none for a paper without links', async () => {
     ncbi.eutils('elink', {}, saved('elink-pubmed-gds-none'));
     expect(await studiesFor('99999999')).toEqual({ pmid: '99999999', accessions: [] });
@@ -406,7 +522,18 @@ describe('studiesForPaper', () => {
   });
 
   it.each([
-    'PMC8138410',
+    'PMC',
+    'PMC0',
+    'PMC1234567890',
+    'PMC8126605 and PMC100',
+    'PMID: 34022129; PMCID: PMC8126605',
+    '8126605.1',
+    'NIHMS1693453',
+    'https://pmc.ncbi.nlm.nih.gov/articles/',
+    'https://pmc.ncbi.nlm.nih.gov/articles/PMC8126605x/',
+    'https://example.org/articles/PMC8126605/',
+    'https://www.ncbi.nlm.nih.gov/pmc/?term=PMC8126605',
+    'https://europepmc.org/article/PPR/PPR123456',
     'GSE164073',
     '0',
     '10.1',
@@ -414,6 +541,10 @@ describe('studiesForPaper', () => {
     'https://doi.org/10.1016/%zz',
     'https://www.nature.com/articles/s41586-020-2649-2',
     'Smith et al. 2021',
+    // A number in brackets is a place in a list of references, or a year.
+    '[12]',
+    '(2021)',
+    '[12].',
     '',
   ])('refuses %j', async (publication) => {
     const read = services.entrez.studiesForPaper(publication, testContext());
@@ -422,7 +553,9 @@ describe('studiesForPaper', () => {
       code: JsonRpcErrorCode.ValidationError,
       data: { reason: 'invalid_publication' },
     });
-    expect((failure as Error).message).toContain(`"${publication}" is not a PMID, a DOI`);
+    expect((failure as Error).message).toBe(
+      `"${publication}" is not the PMID, PMCID, or DOI of one paper, alone or in a PubMed, PubMed Central, Europe PMC, or doi.org URL.`,
+    );
     expect(ncbi.requests()).toEqual([]);
   });
 
@@ -525,6 +658,22 @@ describe('platform', () => {
     ]);
     expect(await platform(name)).toBe('GPL570');
   });
+
+  it.each(['Universite Array 2.0', 'Université Array 2.0'])(
+    'takes %j whichever of the two has the accent, the one spelled the same first',
+    async (name) => {
+      servePlatforms([
+        ['GPL10', 'Université Array 2.0 prototype', HUMAN, 90],
+        ['GPL11', 'Université Array 2.0 (Homo sapiens)', HUMAN, 3],
+      ]);
+      expect(await platform(name)).toBe('GPL11');
+      servePlatforms([
+        ['GPL12', 'Universite Array 2.0', HUMAN, 3],
+        ['GPL13', 'Université Array 2.0', HUMAN, 3],
+      ]);
+      expect(await platform(name)).toBe(name.includes('é') ? 'GPL13' : 'GPL12');
+    },
+  );
 
   it('takes the one with samples among platforms of the same title', async () => {
     servePlatforms([

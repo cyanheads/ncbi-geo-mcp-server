@@ -25,8 +25,8 @@ function studiesHolding(gsms: readonly string[], { samples }: SampleSheet): stri
 }
 
 /**
- * Loads the whole samples table of each study the tables belong to. Files of single samples belong to the study
- * that holds all of them, and get none when no study does.
+ * Loads the whole samples table of each study the tables belong to, but for a study that lists no samples. Files of
+ * single samples belong to the study that holds all of them, and get none when no study does.
  */
 async function stageSheets(
   tables: readonly OpenTable[],
@@ -38,7 +38,9 @@ async function stageSheets(
 ): Promise<void> {
   const { sheets, staging } = getServices();
   const own = new Set(tables.flatMap(({ file }) => studyOf(file) ?? []));
-  const wanted = new Map([...ofStudies].filter(([study]) => own.has(study)));
+  const wanted = new Map(
+    [...ofStudies].filter(([study, { samples }]) => own.has(study) && samples.length > 0),
+  );
 
   const gsms = tables.flatMap(({ file }) => file.gsm ?? []);
   if (gsms.length > 0 && ofSamples) {

@@ -100,6 +100,31 @@ export function paperLinks({ id = '' }: Record<string, string>) {
   return { header, linksets: links };
 }
 
+/**
+ * What `esummary` answers for `db=pubmed` when PubMed has these papers, given as PMID and PMCID, and no others. A
+ * paper outside PubMed Central has no PMCID.
+ */
+export function paperRecords(papers: Record<string, string | undefined>) {
+  return ({ id = '' }: Record<string, string>) => {
+    const uids = id.split(',');
+    const entries = uids.map((uid) => {
+      if (!(uid in papers)) return [uid, { uid, error: 'cannot get document summary' }];
+      const pmcid = papers[uid];
+      const articleids = [
+        { idtype: 'pubmed', idtypen: 1, value: uid },
+        ...(pmcid
+          ? [
+              { idtype: 'pmc', idtypen: 8, value: pmcid },
+              { idtype: 'pmcid', idtypen: 5, value: `pmc-id: ${pmcid};` },
+            ]
+          : []),
+      ];
+      return [uid, { uid, title: `Paper ${uid}`, articleids }];
+    });
+    return { header: { type: 'esummary' }, result: { uids, ...Object.fromEntries(entries) } };
+  };
+}
+
 /** A JSON answer that starts and never ends. Like the real `fetch`, it fails once its request is aborted. */
 export const halfAnAnswer: Reply = ({ signal }) =>
   new Response(

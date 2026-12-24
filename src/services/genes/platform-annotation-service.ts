@@ -1,5 +1,5 @@
 /**
- * @fileoverview Which genes a platform's rows measure, from NCBI's annotation of the platform or the submitter's own table.
+ * @fileoverview Which genes and microRNAs a platform's rows measure, from NCBI's annotation of the platform or the submitter's own table.
  * @module services/genes/platform-annotation-service
  */
 
@@ -16,12 +16,13 @@ import type { FeatureAnnotation, GeneRef, PlatformAnnotation } from '@/services/
 import { incompleteAnswer, unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
 import { getServices, type PlatformAnnotationService } from '@/services/services.js';
 import { locusTagsOf, type ResolvedGene, readQuery } from './gene-service.js';
+import { MicroRnaColumns, type RowMicroRnas } from './microrna-rows.js';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * Builds the annotation service and its cache. Every call for a platform shares one annotation: read it, never
- * change it. `byFeature` holds the rows that name a gene; a row it lacks names none.
+ * change it. `byFeature` holds the rows that name a gene or a microRNA; a row it lacks names neither.
  */
 export function createPlatformAnnotationService(): PlatformAnnotationService {
   const annotations = new ExpiringCache<PlatformAnnotation>({
@@ -296,12 +297,14 @@ async function readPlatformTable(
   let date: string | undefined;
   const featureIds: string[] = [];
   let columns: CandidateColumn[] = [];
+  const microRnas = new MicroRnaColumns();
   for await (const line of lines) {
     if (part === 'rows') {
       if (line === '!platform_table_end') {
         part = 'after';
       } else if (line !== '') {
         const cells = line.split('\t');
+        microRnas.add(featureIds.length, cells);
         featureIds.push(Buffer.from(cells[0] ?? '').toString());
         for (const column of columns) column.add(cells[column.at] ?? '', keep);
       }
@@ -323,7 +326,7 @@ async function readPlatformTable(
   return {
     ...(date && { date }),
     geneColumns: geneColumns.map(({ name }) => name),
-    byFeature: annotateRows(featureIds, geneColumns),
+    byFeature: annotateRows(featureIds, geneColumns, microRnas.read()),
   };
 }
 
@@ -337,6 +340,7 @@ function candidateColumns(header: string[]): CandidateColumn[] {
 function annotateRows(
   featureIds: string[],
   columns: CandidateColumn[],
+  microRnas: ReadonlyMap<number, RowMicroRnas>,
 ): Map<string, FeatureAnnotation> {
   const ofKind = (wanted: GeneColumnKind) => columns.filter(({ kind }) => kind === wanted);
   const idColumns = ofKind('gene_id');
@@ -361,12 +365,14 @@ function annotateRows(
     const ensemblIds = valuesAt(ensemblColumns, row).flatMap(
       (value) => ENSEMBL_GENE.exec(value)?.[1] ?? [],
     );
-    if (genes.length === 0 && ensemblIds.length === 0) return;
+    const named = microRnas.get(row);
+    if (genes.length === 0 && ensemblIds.length === 0 && !named) return;
     byFeature.set(featureId, {
       featureId,
       ...listGenes(genes),
       ...(symbols.length > 0 && locusTags.length > 0 && { locusTags }),
       ensemblIds: ensemblIds.length > 0 ? [...new Set(ensemblIds)] : NO_VALUES,
+      ...named,
     });
   });
   return byFeature;

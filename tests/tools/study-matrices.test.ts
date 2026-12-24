@@ -279,6 +279,68 @@ describe('findAlternative', () => {
     expect(rest).toEqual({ gaps: [] });
   });
 
+  it('does not take the barcode and gene lists beside MTX matrices for tables of values', async () => {
+    serve();
+    const list = [
+      '#Archive/File\tName\tTime\tSize\tType',
+      'Archive\tGSE900_RAW.tar\t07/16/2024 10:00:00\t1000\tTAR',
+      'File\tGSM901_healthy1_cd45+_barcodes.tsv.gz\t07/16/2024 10:00:00\t900\tTSV',
+      'File\tGSM901_healthy1_cd45+_genes.tsv.gz\t07/16/2024 10:00:00\t900\tTSV',
+      'File\tGSM901_healthy1_cd45+_matrix.mtx.gz\t07/16/2024 10:00:00\t900\tMTX',
+    ];
+    ncbi.file(`${supplFolder('GSE900')}filelist.txt`, `${list.join('\n')}\n`);
+    expect(await alternative()).toEqual({
+      guidance: `${ABOUT} It has cell-by-gene matrices (MTX), which this server does not read: download them from the URLs that ncbigeo_list_files gives with level: sample.`,
+      gaps: [],
+    });
+  });
+
+  it('names a table of values beside an MTX matrix of the whole study, and not its lists', async () => {
+    serve();
+    ncbi.directory(supplFolder('GSE900'), [
+      { name: 'GSE900_barcodes.tsv.gz', size: '900' },
+      { name: 'GSE900_features.tsv.gz', size: '900' },
+      { name: 'GSE900_matrix.mtx.gz', size: '900' },
+      { name: 'GSE900_pseudobulk.csv.gz', size: '900' },
+    ]);
+    const { candidateFiles } = await alternative();
+    expect(candidateFiles?.map(({ name }) => name)).toEqual(['GSE900_pseudobulk.csv.gz']);
+  });
+
+  // As in GSE210792.
+  it('names a table of genes whose name starts no MTX matrix, and no list for the raw archive', async () => {
+    serve();
+    ncbi.directory(supplFolder('GSE900'), [
+      { name: 'GSE900_differential_genes.csv.gz', size: '900' },
+      { name: 'GSE900_features.tsv.gz', size: '900' },
+      { name: 'GSE900_RAW.tar', size: '900' },
+    ]);
+    const list = [
+      '#Archive/File\tName\tTime\tSize\tType',
+      'Archive\tGSE900_RAW.tar\t07/16/2024 10:00:00\t1000\tTAR',
+      'File\tGSM901_barcodes_WT.tsv.gz\t07/16/2024 10:00:00\t900\tTSV',
+      'File\tGSM901_matrix_WT.mtx.gz\t07/16/2024 10:00:00\t900\tMTX',
+    ];
+    ncbi.file(`${supplFolder('GSE900')}filelist.txt`, `${list.join('\n')}\n`);
+    const { candidateFiles } = await alternative();
+    expect(candidateFiles?.map(({ name }) => name)).toEqual(['GSE900_differential_genes.csv.gz']);
+  });
+
+  it('keeps a file named genes for a table where the study has no MTX matrix', async () => {
+    serve();
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_genes.tsv.gz', size: '900' }]);
+    const { candidateFiles } = await alternative();
+    expect(candidateFiles?.map(({ name }) => name)).toEqual(['GSE900_genes.tsv.gz']);
+  });
+
+  it('does not say there is no table when the raw archive could not be listed', async () => {
+    serve();
+    ncbi.file(`${supplFolder('GSE900')}filelist.txt`, status(503));
+    const { guidance, gaps } = await alternative();
+    expect(guidance).toBe(`${ABOUT} Its files could not be listed: try ncbigeo_list_files.`);
+    expect(gaps.map(({ part }) => part)).toEqual(['per-sample files']);
+  });
+
   it('says so when the study has nothing to read', async () => {
     serve();
     const { guidance } = await alternative();

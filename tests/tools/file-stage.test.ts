@@ -267,6 +267,27 @@ describe('with SQL tables', () => {
     expect(data.gaps).toMatchObject([{ part: 'samples of GSE900' }]);
   });
 
+  it('loads the file and no samples of a study that lists none', async () => {
+    serveCounts();
+    serveStudies(ncbi, { gse: 'GSE900', samples: [] });
+    const { data } = await stage();
+    expect(namesOf(data)).toEqual(['gse900_counts', 'gse900_counts_columns']);
+    expect(data.gaps).toEqual([]);
+    const { canvasId = '' } = data.staged ?? {};
+    const sums = 'SELECT header, gsm, sum FROM gse900_counts_columns WHERE sum = 1000';
+    expect(await canvas.rows({ canvasId }, sums)).toEqual([
+      { header: 'S1_count', gsm: null, sum: 1000 },
+    ]);
+  });
+
+  it('has nothing to load when such a study has no row to select either', async () => {
+    serveCounts();
+    serveStudies(ncbi, { gse: 'GSE900', samples: [] });
+    const { data } = await stage({ contains: 'kidney' });
+    expect(data).not.toHaveProperty('staged');
+    expect(data.notice).toContain('No row was selected, so no table of the files was staged.');
+  });
+
   it('refuses a canvas that is gone before it asks NCBI anything', async () => {
     const answer = await stage({ canvas_id: 'abcdefghij' });
     const hint = 'Repeat the call that staged the data without canvas_id to get a new canvas.';

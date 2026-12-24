@@ -714,4 +714,38 @@ describe('secrets and NCBI’s own words', () => {
     const addresses = ncbi.requests().map(({ url }) => url);
     expect(addresses.join(' ')).not.toMatch(secrets);
   });
+
+  it('are in none of them for a table of runs, whose refusals are told apart by their body', async () => {
+    const http = client({ ncbiApiKey: KEY, ncbiAdminEmail: EMAIL });
+    const refusal = (code: number, body: string): Reply[] => [
+      () => new Response(body, { status: code }),
+    ];
+    const endings: Reply[][] = [
+      refusal(400, `{"error":"API key invalid","api-key":"${KEY}"}`),
+      refusal(400, `${LEAK} ${KEY}`),
+      refusal(429, `{"error":"API rate limit exceeded","api-key":"${KEY}"}`),
+      refusal(500, `<html>${LEAK} ${KEY}`),
+      [() => new Response(`${LEAK} ${KEY}\n`)],
+    ];
+    const errors: unknown[] = [];
+    for (const replies of endings) {
+      ncbi.eutils('efetch', {}, replies);
+      errors.push(await clock.settle(outcome(http.runTable(['SRX1'], testContext()))));
+      await clock.advance(60_000);
+    }
+    expect(errors.map((error) => (error as McpError).code)).toEqual([
+      JsonRpcErrorCode.ConfigurationError,
+      JsonRpcErrorCode.ConfigurationError,
+      JsonRpcErrorCode.RateLimited,
+      JsonRpcErrorCode.ServiceUnavailable,
+      JsonRpcErrorCode.ServiceUnavailable,
+    ]);
+    const secrets = new RegExp(`${LEAK}|${KEY}|${EMAIL}`);
+    expect(wholeText(errors)).not.toMatch(secrets);
+    expect(log.text()).toContain('429');
+    expect(log.text()).not.toMatch(secrets);
+    const [first] = ncbi.requests();
+    expect(first?.params).toMatchObject({ api_key: KEY, email: EMAIL, id: 'SRX1' });
+    expect(first?.url).toBe('https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi');
+  });
 });

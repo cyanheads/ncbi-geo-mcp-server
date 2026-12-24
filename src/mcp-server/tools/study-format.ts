@@ -76,9 +76,18 @@ function renderRecord(study: Study): string {
       ['Institute', study.institute && cell(study.institute)],
       ['SuperSeries of', list(study.superSeriesOf)],
       ['Part of SuperSeries', list(study.subSeriesOf)],
+      ['Reanalysis of', list(study.reanalysisOf)],
+      ['Reanalyzed by', list(study.reanalyzedBy)],
+      ['Other relations', study.otherRelations.length > 0 ? undefined : 'none'],
       ['BioProject', study.bioproject],
       ['SRA study', study.sraStudy],
     ]),
+    study.otherRelations.length > 0
+      ? blocks(
+          '**Other relations**, as the record writes them',
+          study.otherRelations.map((line) => `- ${cell(line)}`).join('\n'),
+        )
+      : '',
     table(
       ['Platform', 'Title', 'Technology', 'Organisms'],
       platforms.map(({ accession, title, technology, organisms }) => [
@@ -114,8 +123,20 @@ function heading(name: string, rows: readonly unknown[] | undefined): string {
   return rows.length > 0 ? `**${name}**` : `${name}: none.`;
 }
 
+/** How many samples a matrix file leaves out and, where its entry names them, which. */
+function missingSamples({
+  samplesMissing = [],
+  samplesMissingTotal,
+}: NonNullable<Data['standardMatrices']>[number]): string {
+  if (samplesMissingTotal === undefined) return 'unknown';
+  return samplesMissing.length > 0
+    ? `${samplesMissingTotal}: ${list(samplesMissing)}`
+    : String(samplesMissingTotal);
+}
+
 function renderData(data: Data): string {
-  const { standardMatrices, submitterTables, submitterTablesTotal, filesByType } = data;
+  const { standardMatrices, samplesWithCounts, samplesWithoutCounts } = data;
+  const { submitterTables, submitterTablesTotal, filesByType } = data;
   const { sampleFiles, singleCellEvidence, geo2rUrl } = data;
   const size = sampleFiles?.totalBytes === undefined ? '' : `, ${sampleFiles.totalBytes} bytes`;
   const noSampleFiles = filesByType ? 'none' : 'not known';
@@ -142,10 +163,14 @@ function renderData(data: Data): string {
         matrix.hasValues,
         matrix.readable,
         matrix.sampleCount,
-        matrix.samplesMissing ? { markdown: list(matrix.samplesMissing) } : 'unknown',
+        { markdown: missingSamples(matrix) },
         matrix.sizeBytes,
       ]),
     ),
+    facts([
+      ["Samples in NCBI's counts", samplesWithCounts && list(samplesWithCounts)],
+      ["Samples NCBI's counts leave out", samplesWithoutCounts && list(samplesWithoutCounts)],
+    ]),
     submitterTables
       ? `**Submitter tables**: showing ${submitterTables.length} of ${submitterTablesTotal}.`
       : heading('Submitter tables', submitterTables),

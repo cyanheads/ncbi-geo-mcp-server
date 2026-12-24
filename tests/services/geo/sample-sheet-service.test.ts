@@ -162,6 +162,64 @@ describe('sheet', () => {
     expect(await clock.settle(read)).toMatchObject({ data: { reason } });
   });
 
+  describe('of a study whose record lists no samples', () => {
+    const lists = (...gsms: string[]) =>
+      ncbi.viewer(
+        { acc: 'GSE9', targ: 'self' },
+        softStudy('GSE9', gsms, ['!Series_sample_organism = Rattus norvegicus']),
+      );
+    /** What the viewer sends for the samples of such a study: status 200 and nothing. */
+    const sendsNoSamples = () => ncbi.viewer({ acc: 'GSE9', targ: 'gsm' }, '');
+
+    it('is empty without a gap, has the organisms of the record, and is asked for once', async () => {
+      ncbi.missing(matrixFolder('GSE9'));
+      lists();
+      const ctx = testContext();
+      expect(await sheet('GSE9', ctx)).toEqual({
+        studies: ['GSE9'],
+        platforms: [],
+        organisms: ['Rattus norvegicus'],
+        twoChannel: false,
+        attributes: [],
+        samples: [],
+        sources: [],
+        gaps: [],
+      });
+      expect(ncbi.requests('viewer').map(({ params }) => params.targ)).toEqual(['self']);
+      const sent = ncbi.requests().length;
+      await sheet('GSE9', laterCall(ctx));
+      expect(ncbi.requests()).toHaveLength(sent);
+    });
+
+    it('is no less complete while the file server or the search index is down', async () => {
+      ncbi.file(matrixFolder('GSE9'), [status(503)]);
+      ncbi.eutils('esummary', {}, [status(503)]);
+      lists();
+      expect(await sheet('GSE9')).toMatchObject({ samples: [], gaps: [] });
+    });
+
+    it('is still a failure to read when the record lists samples and the viewer sends none', async () => {
+      ncbi.missing(matrixFolder('GSE9'));
+      lists('GSM1');
+      sendsNoSamples();
+      const read = await clock.settle(outcome(services.sheets.sheet('GSE9', testContext())));
+      expect(read).toMatchObject({
+        message: "NCBI's record viewer sent an answer this server does not recognize.",
+        data: { reason: 'upstream_unavailable' },
+      });
+    });
+
+    it('is still a failure to read when the record cannot be read', async () => {
+      ncbi.missing(matrixFolder('GSE9'));
+      ncbi.missing(matrixFolder('GSE9').replace('matrix/', ''));
+      ncbi.viewer({ acc: 'GSE9', targ: 'self' }, [status(503)]);
+      sendsNoSamples();
+      const read = await clock.settle(outcome(services.sheets.sheet('GSE9', testContext())));
+      expect(read).toMatchObject({ data: { reason: 'upstream_unavailable' } });
+      expect(ncbi.requests('viewer').some(({ params }) => params.targ === 'gsm')).toBe(false);
+    });
+  });
+
   it('comes from the viewer when one of the files cannot be read, and then lacks nothing', async () => {
     serveMatrices('GSE9', {
       [PLATFORM_1]: seriesMatrix('GSE9', [S(1), S(2)], { listed: ALL }),

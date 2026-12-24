@@ -63,7 +63,9 @@ export const attributesInput = z
         values: z
           .array(z.string())
           .default([])
-          .describe('Values to match whole. Any one matches. Empty matches any value.'),
+          .describe(
+            'Values to match whole. Any one matches. Empty matches any value. There are no ranges or wildcards: for ages over 60 list 61, 62, 63, and so on, each also as submitters write it with a unit, such as 61 years.',
+          ),
       })
       .describe('One attribute to match.'),
   )
@@ -84,7 +86,7 @@ export const whereInput = z
           ),
         values: z
           .array(z.string())
-          .describe('Values to match whole, ignoring case. Any one matches.'),
+          .describe('Values to match whole, ignoring case and accents. Any one matches.'),
       })
       .describe('One attribute to match.'),
   )

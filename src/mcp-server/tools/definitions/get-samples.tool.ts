@@ -14,13 +14,16 @@ import {
   whereInput,
 } from '@/mcp-server/tools/inputs.js';
 import { noMatchNotice } from '@/mcp-server/tools/no-match.js';
+import { explainNoSamples } from '@/mcp-server/tools/no-samples.js';
 import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
 import { renderSamples } from '@/mcp-server/tools/sample-format.js';
 import { SAMPLE_PARTS, samplesOutput, toRow } from '@/mcp-server/tools/sample-rows.js';
+import { withRuns } from '@/mcp-server/tools/sample-runs.js';
 import { nextOffset } from '@/mcp-server/tools/shared-output.js';
 import { readSheet } from '@/mcp-server/tools/sheet-lookup.js';
 import { distinctGaps } from '@/mcp-server/tools/study-matrices.js';
 import { DATA_NOTICE } from '@/mcp-server/tools/submitter-text.js';
+import { chooseAttributes } from '@/services/geo/attributes.js';
 import { requireAccession } from '@/services/ncbi/accession.js';
 import type { SampleSheet, Staged, UnavailableSample, Where } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
@@ -47,7 +50,7 @@ interface Narrowing {
   where: readonly Where[];
 }
 
-/** Which part of the call left no sample over. */
+/** Which part of the call left no sample over, of a study that lists some or of a list of samples. */
 function whyNoneMatched(
   sheet: SampleSheet,
   unavailable: readonly UnavailableSample[],
@@ -69,7 +72,7 @@ function whyNoneMatched(
 
 export const getSamplesTool = tool('ncbigeo_get_samples', {
   description:
-    'Get the sample sheet of a study, or of a list of GSM accessions: one row per sample with every attribute the submitter gave, plus how each attribute varies. Pass study, samples, or both. In a two-channel array study, attribute keys start with ch1: or ch2:, and which channel is the reference differs by study. Group labels are sometimes only in titles.',
+    'Get the sample sheet of a study, or of a list of GSM accessions: one row per sample with every attribute the submitter gave, or those named in attributes, plus how each one varies. Pass study, samples, or both. In a two-channel array study, attribute keys start with ch1: or ch2:, and which channel is the reference differs by study. Group labels are sometimes only in titles.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
 
   errors: [
@@ -82,15 +85,16 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
     {
       reason: 'unknown_attribute',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'where names a key the sheet lacks',
+      when: 'where or attributes names a key the sheet lacks',
       recovery: 'Use an attribute key from the message.',
       thrownBy: 'service',
     },
     {
       reason: 'ambiguous_attribute',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Both channels of a two-channel study have the attribute',
-      recovery: 'Use one of the two keys in the message, starting with ch1: or ch2:.',
+      when: 'A name fits several keys: both channels of a two-channel study have it, or the keys differ only in accents or typographic signs',
+      recovery:
+        'Use one of the keys in the message as it stands there, starting with ch1: or ch2: in a two-channel study.',
       thrownBy: 'service',
     },
     {
@@ -189,7 +193,15 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
     contains: z
       .string()
       .optional()
-      .describe('Keep samples with this text in the title, source, or description, ignoring case.'),
+      .describe(
+        'Keep samples with this text in the title, source, or description, ignoring case and accents.',
+      ),
+    attributes: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Attribute keys to return for each sample and in attributes[], in this order, from attributes[] in ncbigeo_get_study. Default: every attribute. where and stage still cover every one.',
+      ),
     include: z
       .array(
         z
@@ -198,7 +210,7 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
       )
       .optional()
       .describe(
-        'Parts to add to each sample. processing also returns the distinct notes; identifiers are the SRA experiment and BioSample.',
+        "Parts to add to each sample. protocols: how it was grown, treated, and prepared. processing: how its data was processed, and the distinct notes of all samples. files: URLs of the sample's own files. identifiers: its BioSample, its SRA experiment (SRX), and the runs (SRR) that hold the raw reads.",
       ),
     value_limit: valueLimit.schema,
     limit: rowLimit.schema,
@@ -246,7 +258,11 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
             ...(asked.length > 0 && { samples: asked }),
           })
         : [];
-    const attributes = sheets.summarize(sheet, matched, valuesListed);
+    const summaries = sheets.summarize(sheet, matched, valuesListed);
+    const attributes = chooseAttributes(
+      summaries,
+      sheet.samples.length > 0 ? clean(input.attributes) : undefined,
+    );
     const page = matched.slice(input.offset, input.offset + limit);
 
     if (deferred.length > 0) {
@@ -254,14 +270,21 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
       notices.add(`${samples} not read in this call. Pass deferred as samples in the next one.`);
     }
     if (matched.length === 0) {
-      notices.add(whyNoneMatched(sheet, unavailable, { study, asked, where, contains }));
+      if (study && sheet.samples.length === 0) {
+        notices.add(await explainNoSamples(study, gaps, ctx));
+        if (unavailable.some(({ state }) => state === 'not_in_study')) {
+          notices.add('Leave study out to read samples of other studies.');
+        }
+      } else {
+        notices.add(whyNoneMatched(sheet, unavailable, { study, asked, where, contains }));
+      }
       if (target) notices.add('Nothing was staged.');
     } else if (page.length === 0) {
       notices.add(`offset ${input.offset} is past the last of ${matched.length} matched samples.`);
     }
     // Samples picked by an attribute's value are alike because the caller asked for that.
     const isPicked = where.length > 0;
-    if (!isPicked && matched.length > 1 && !attributes.some(({ varies }) => varies)) {
+    if (!isPicked && matched.length > 1 && !summaries.some(({ varies }) => varies)) {
       notices.add('No attribute separates these samples. Compare their titles and descriptions.');
     }
 
@@ -272,6 +295,8 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
       await staging.samples(sheet, isWhole ? undefined : matched, target, ctx);
       staged = await staging.finish(target, ctx);
     }
+    const rows = page.map((sample) => toRow(sample, attributes, include));
+    const { samples, gaps: runGaps } = await withRuns(rows, notices, ctx);
     notices.write(ctx);
 
     return {
@@ -279,7 +304,7 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
       sampleCount: sheet.samples.length,
       matched: matched.length,
       twoChannel: sheet.twoChannel,
-      samples: page.map((sample) => toRow(sample, sheet.attributes, include)),
+      samples,
       attributes,
       ...(include.has('processing') && { dataProcessing: sheets.processing(matched) }),
       sources: sheet.sources,
@@ -288,7 +313,7 @@ export const getSamplesTool = tool('ncbigeo_get_samples', {
       offset: input.offset,
       ...nextOffset(input.offset, page.length, matched.length),
       ...(staged && { staged }),
-      gaps: distinctGaps(gaps),
+      gaps: distinctGaps([...gaps, ...runGaps]),
       dataNotice: DATA_NOTICE,
     };
   },

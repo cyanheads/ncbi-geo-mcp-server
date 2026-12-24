@@ -43,7 +43,8 @@ describe('a stage', () => {
           name: 'gse1_samples',
           kind: 'table',
           rows: 1,
-          description: 'One row per sample of GSE1. Attribute columns are text.',
+          description:
+            'One row per sample of GSE1. Attribute columns are text as the submitter wrote it, letter case and accents included. TRY_CAST(column AS DOUBLE) gives a number, or NULL for a value such as 56 years.',
         },
       ],
       replaced: [],

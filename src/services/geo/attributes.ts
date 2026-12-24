@@ -6,7 +6,7 @@
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { attributeColumns } from '@/services/canvas/sql-names.js';
 import { tally } from '@/services/files/tally.js';
-import { looseText } from '@/services/ncbi/plain-text.js';
+import { caselessText, looseFinder, looseText, normalized } from '@/services/ncbi/plain-text.js';
 import type {
   AttributeKey,
   AttributeSummary,
@@ -15,6 +15,7 @@ import type {
   SampleSheet,
   Where,
 } from '@/services/ncbi/types.js';
+import { numericSpan } from './numeric-span.js';
 import { CHANNELS, type SampleRecord } from './soft-parser.js';
 
 /** One attribute of one sample. The value is empty when the submitter gave a name alone. */
@@ -36,13 +37,22 @@ export function readCharacteristic(cell: string): NamedValue {
 
 /** Text as names are compared: letter case, spacing, and the Unicode form of accents set aside. */
 export function fold(text: string): string {
-  return text.normalize('NFC').toLowerCase().replace(/\s+/g, ' ').trim();
+  return normalized(text, 'NFC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
-/** {@link looseText} for text copied out of Markdown, where a backslash before a sign is not part of the text. */
-function foldCopied(text: string): string {
-  return looseText(text.replace(/\\(?=[!-/:-@[-`{-~])/g, ''));
+/** Text copied out of Markdown, where a backslash before a sign is not part of the text. */
+function unescaped(text: string): string {
+  return text.replace(/\\(?=[!-/:-@[-`{-~])/g, '');
 }
+
+/** The forms a key is looked up by, the closest to what was typed first, so that a key stands before one like it. */
+const KEY_FORMS: readonly ((text: string) => string)[] = [
+  fold,
+  caselessText,
+  looseText,
+  (text) => caselessText(unescaped(text)),
+  (text) => looseText(unescaped(text)),
+];
 
 /** One attribute while a sheet is read: a name in one place, and the nth time a sample repeats it. */
 interface Entry {
@@ -225,12 +235,12 @@ export function keyAttributes(
 
 /**
  * The attribute a caller means by `asked`: a key as listed, or in a two-channel sheet a key without its channel
- * when one channel alone has it. Case, spacing, typographic quotes and dashes, and Markdown's backslashes do not
- * matter. Throws
- * `unknown_attribute` or `ambiguous_attribute`, with the keys to choose from in the message.
+ * when one channel alone has it. Case, spacing, accents, typographic quotes and dashes, and Markdown's backslashes
+ * matter only between keys that differ in nothing else. Throws `unknown_attribute` or `ambiguous_attribute`, with the
+ * keys to choose from in the message.
  */
-export function findAttribute(attributes: readonly AttributeKey[], asked: string): AttributeKey {
-  for (const form of [fold, looseText, foldCopied]) {
+export function findAttribute<T extends AttributeKey>(attributes: readonly T[], asked: string): T {
+  for (const form of KEY_FORMS) {
     const wanted = form(asked);
     const listed = attributes.filter(({ key }) => form(key) === wanted);
     const matches =
@@ -255,6 +265,19 @@ export function findAttribute(attributes: readonly AttributeKey[], asked: string
   );
 }
 
+/**
+ * The attributes a caller names, in that order and each once, or all of them without a list. Throws as
+ * {@link findAttribute} does.
+ */
+export function chooseAttributes<T extends AttributeKey>(
+  attributes: readonly T[],
+  asked: readonly string[] | undefined,
+): T[] {
+  return asked
+    ? [...new Set(asked.map((name) => findAttribute(attributes, name)))]
+    : [...attributes];
+}
+
 /** The samples of a sheet that pass every filter given, in sheet order. Throws as {@link findAttribute} does. */
 export function selectSamples(
   { attributes, samples }: SampleSheet,
@@ -262,18 +285,16 @@ export function selectSamples(
 ): Sample[] {
   const filters = (selection.where ?? []).map(({ attribute, values }) => {
     const { key } = findAttribute(attributes, attribute);
-    const wanted = new Set(values.flatMap((value) => [looseText(value), foldCopied(value)]));
+    const wanted = new Set(values.flatMap((value) => [value, unescaped(value)]).map(looseText));
     return (sample: Sample) => {
       const value = sample.attributes[key];
       return value !== undefined && wanted.has(looseText(value));
     };
   });
   if (selection.contains !== undefined) {
-    const wanted = looseText(selection.contains);
+    const hasText = looseFinder(selection.contains);
     filters.push(({ title, channels, description }) =>
-      [title, ...channels.map(({ source }) => source ?? ''), ...description].some((text) =>
-        looseText(text).includes(wanted),
-      ),
+      [title, ...channels.map(({ source }) => source ?? ''), ...description].some(hasText),
     );
   }
   if (selection.samples) {
@@ -285,7 +306,8 @@ export function selectSamples(
 
 /**
  * How each attribute of the sheet is spread over `samples`, with at most `valueLimit` values each, the most common
- * first. Values that differ only in case or spacing are counted apart, as the submitter wrote them.
+ * first, and the span of its numbers over all of `samples`. Values that differ only in case or spacing are counted
+ * apart, as the submitter wrote them.
  */
 export function summarizeAttributes(
   { attributes }: SampleSheet,
@@ -299,11 +321,13 @@ export function summarizeAttributes(
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, valueLimit);
+    const numeric = numericSpan(counts);
     return {
       ...attribute,
       samplesWith: present.length,
       varies: varies(counts.size, present.length, samples.length),
       distinct: counts.size,
+      ...(numeric && { numeric }),
       values,
       valuesOmitted: counts.size - values.length,
     };

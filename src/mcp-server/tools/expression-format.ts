@@ -102,6 +102,7 @@ function renderFacts(matrix: MatrixOutput): string {
   const { source, organisms, valueType, scale, status, statusReason, twoChannel, range } = matrix;
   const { url, fileDate, sizeBytes, annotation, commonAttributes, ungrouped } = matrix;
   const { samples, samplesSelected, samplesWithoutValues, features, totalFeatures } = matrix;
+  const { featureIdExamples } = matrix;
   const file = decodeURIComponent(url.split('/').at(-1) ?? url);
   const size = sizeBytes === undefined ? '' : `, ${sizeBytes} bytes`;
   const facts = [
@@ -121,13 +122,14 @@ function renderFacts(matrix: MatrixOutput): string {
     `Samples selected: ${samplesSelected}. Without values: ${list(samplesWithoutValues)}.${samples ? ` Shown: ${samples.length}.` : ''}`,
     ungrouped && `Samples in no group: ${list(ungrouped)}`,
     totalFeatures !== undefined && `Rows found: ${totalFeatures}. Shown: ${features.length}.`,
+    featureIdExamples && `Row IDs are written like: ${featureIdExamples.map(copyable).join(', ')}`,
     ...(commonAttributes.length > 0
       ? [
           `Same in every selected sample:\n${commonAttributes
             .map(({ key, value }) => `  - ${indented(copyable(key))}: ${indented(inline(value))}`)
             .join('\n')}`,
         ]
-      : ['Same in every selected sample: no attribute']),
+      : ['Same in every selected sample: none of the attributes returned']),
   ];
   return facts
     .filter((fact) => fact !== undefined && fact !== false)
@@ -153,11 +155,13 @@ const geneName = ({ geneId, symbol }: Feature['genes'][number]) =>
   symbol && geneId ? `${symbol} (${geneId})` : (symbol ?? `Gene ID ${geneId}`);
 
 function renderRows(features: readonly Feature[]): string {
+  const hasMicroRnas = features.some(({ microRNAs }) => microRNAs);
   return table(
-    ['Row', 'Genes', 'Matched'],
-    features.map(({ featureId, genes, matched }) => [
+    ['Row', 'Genes', ...(hasMicroRnas ? ['MicroRNAs'] : []), 'Matched'],
+    features.map(({ featureId, genes, microRNAs = [], matched }) => [
       codeCell(featureId),
       genes.map(geneName).join(', ') || 'none named',
+      ...(hasMicroRnas ? [microRNAs.join(', ') || 'none named'] : []),
       matched.map(({ input, as, via }) => `${input}, read as ${as}, via ${via}`).join('; '),
     ]),
   );
@@ -210,9 +214,10 @@ function renderSamples(
         ...(hasGroups ? ['Group ID'] : []),
         ...(hasTotals ? ['Column total'] : []),
         ...keys.map(codeCell),
-        ...valued.map(({ featureId, genes }) => {
-          const symbols = genes.flatMap(({ symbol }) => symbol ?? []).join(', ');
-          return symbols && symbols !== featureId ? `${featureId} (${symbols})` : featureId;
+        ...valued.map(({ featureId, genes, microRNAs = [] }) => {
+          const symbols = genes.flatMap(({ symbol }) => symbol ?? []);
+          const names = (symbols.length > 0 ? symbols : microRNAs).join(', ');
+          return names && names !== featureId ? `${featureId} (${names})` : featureId;
         }),
       ],
       samples.map(({ gsm, title, group, columnTotal, attributes }, place) => {
@@ -231,7 +236,8 @@ function renderSamples(
 }
 
 function renderUnresolved(unresolved: readonly Unresolved[]): string {
-  const rows = unresolved.map(({ input, platform, reason, candidates = [] }): Cell[] => [
+  const hasNearNames = unresolved.some(({ nearNames }) => nearNames);
+  const rows = unresolved.map(({ input, platform, reason, candidates = [], nearNames }): Cell[] => [
     codeCell(input),
     platform,
     reason,
@@ -241,7 +247,9 @@ function renderUnresolved(unresolved: readonly Unresolved[]): string {
         return `${geneName(gene)}, taxonomy ID ${gene.taxId}${description}`;
       })
       .join('; '),
+    ...(hasNearNames ? [nearNames?.join(', ')] : []),
   ]);
   if (rows.length === 0) return '';
-  return blocks('**Not found**', table(['Input', 'Platform', 'Reason', 'Candidates'], rows));
+  const header = ['Input', 'Platform', 'Reason', 'Candidates'];
+  return blocks('**Not found**', table([...header, ...(hasNearNames ? ['Near names'] : [])], rows));
 }

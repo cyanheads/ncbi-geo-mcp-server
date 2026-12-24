@@ -16,15 +16,18 @@ import type {
   StudyRecord,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
+import { describeNoSamples } from './no-samples.js';
 import type { Notices } from './notices.js';
 import { totalFileTypes } from './shared-output.js';
 import {
-  isReadableTable,
+  cellMatrixAdvice,
+  countedSamples,
   libraryGroups,
   type StandardMatrix,
   samplesIn,
   singleCellEvidence,
   standardMatrices,
+  valueTables,
 } from './study-data.js';
 import { gapInMatrices, geo2rLink } from './study-matrices.js';
 import type { StudyOutput } from './study-output.js';
@@ -58,9 +61,11 @@ export async function describeStudy(
   const readings = await readParts(record, gaps, ctx);
   const { archive = [], countFiles, files = [], headers, sheet, summaries } = readings;
 
-  const matrices = standardMatrices(record, countFiles, headers, sheet);
-  const tables = files.filter(isReadableTable);
+  const matrices = standardMatrices(record, countFiles, headers, sheet, {
+    hasUnreadHeader: gapInMatrices(gaps, 'submitter') !== undefined,
+  });
   const members = archive.filter(({ level, inArchive }) => level === 'sample' || inArchive);
+  const tables = valueTables(files, [...files, ...members]);
   const sampleFiles = members.filter(({ level }) => level === 'sample');
   const submitted = [...files.filter(({ origin }) => origin === 'submitter'), ...members];
 
@@ -86,6 +91,8 @@ export async function describeStudy(
       ...((matrices.length > 0 || !gapInMatrices(gaps, undefined)) && {
         standardMatrices: matrices,
       }),
+      // A count file that was not read can hold other samples than the rest.
+      ...(!gapInMatrices(gaps, 'raw_count') && countedSamples(record, countFiles)),
       ...(readings.files && {
         submitterTables: tables.slice(0, TABLES_LISTED),
         submitterTablesTotal: tables.length,
@@ -187,12 +194,15 @@ function addNotices(
   notices: Notices,
 ): void {
   const parts = record.superSeriesOf.join(', ');
-  if (parts) {
+  const hasSamples = record.sampleIds.length > 0;
+  if (!hasSamples) {
+    notices.add(describeNoSamples(record));
+  } else if (parts) {
     notices.add(`This SuperSeries repeats the samples of ${parts}. Count them once.`);
   }
-  const missing = matrices.find(({ source }) => source === 'ncbi_counts')?.samplesMissing ?? [];
-  if (missing.length > 0) {
-    notices.add(`NCBI's count matrix leaves out ${samplesIn(missing.length)}.`);
+  const counts = matrices.find(({ source }) => source === 'ncbi_counts');
+  if (counts?.samplesMissingTotal) {
+    notices.add(`NCBI's count matrix leaves out ${samplesIn(counts.samplesMissingTotal)}.`);
   }
   if (tables.length > TABLES_LISTED) {
     notices.add(
@@ -209,17 +219,21 @@ function addNotices(
       : tooLarge === 1
         ? 'The matrix with values is over the 300 MB read limit: download it from its url.'
         : 'The matrices with values are over the 300 MB read limit: download them from their urls.';
+  const { files, archive } = readings;
   if (tables.length > 0) {
     notices.add(`${none} Read submitterTables with ncbigeo_read_file.`);
   } else if (parts) {
-    notices.add(`${none} The study's parts may have one to read: ${parts}.`);
-  } else if (readings.files && sampleFiles.some(isReadableTable)) {
+    // The parts of a SuperSeries without samples have none either, and so no matrix.
+    const what = hasSamples ? 'one' : 'a table';
+    notices.add(`${none} The study's parts may have ${what} to read: ${parts}.`);
+  } else if (files && valueTables(sampleFiles, [...files, ...sampleFiles]).length > 0) {
     notices.add(
       `${none} The study's tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
     );
-  } else if (readings.files && readings.archive) {
-    notices.add(
-      `${none} The study has no table to read either. ncbigeo_list_files lists every file.`,
-    );
+  } else if (files && archive) {
+    const advice =
+      cellMatrixAdvice([...files, ...sampleFiles]) ??
+      'The study has no table to read either. ncbigeo_list_files lists every file.';
+    notices.add(`${none} ${advice}`);
   }
 }

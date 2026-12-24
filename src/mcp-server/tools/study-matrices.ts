@@ -16,7 +16,7 @@ import type {
   SampleSheet,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
-import { isReadableTable } from './study-data.js';
+import { cellMatrixAdvice, valueTables } from './study-data.js';
 
 export type ValueType = MatrixRef['valueType'];
 
@@ -168,7 +168,8 @@ export async function findAlternative(
       async (part) => (await listing.fileList(study, part)) ?? [],
     ),
   ]);
-  const tables = files?.filter(isReadableTable) ?? [];
+  const all = [...(files ?? []), ...(archived ?? [])];
+  const tables = valueTables(files ?? [], all);
   const candidates = tables.length > 0 && {
     candidateFiles: tables.map(({ name, sizeBytes, url }) => ({
       name,
@@ -189,14 +190,17 @@ export async function findAlternative(
       guidance: `${about} Read the submitter's tables in candidateFiles with ncbigeo_read_file.`,
     };
   }
-  if (!files) {
+  if (!files || !archived) {
     return { guidance: `${about} Its files could not be listed: try ncbigeo_list_files.` };
   }
-  if (archived?.some((file) => file.level === 'sample' && isReadableTable(file))) {
+  const ofSamples = archived.filter(({ level }) => level === 'sample');
+  if (valueTables(ofSamples, all).length > 0) {
     return {
       guidance: `${about} Its tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
     };
   }
+  const advice = cellMatrixAdvice([...files, ...ofSamples]);
+  if (advice) return { guidance: `${about} ${advice}` };
   return {
     guidance: `${about} It has no table that ncbigeo_read_file can read either. ncbigeo_list_files lists every file it has.`,
   };

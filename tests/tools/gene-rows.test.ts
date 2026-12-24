@@ -156,6 +156,26 @@ describe('lookUpGenes', () => {
     expect(kept.gaps).toMatchObject([{ part: 'genes of taxonomy ID 10090' }]);
   });
 
+  it('asks for no name that can only be a microRNA, and says that it knows none', async () => {
+    serveGeneNames(ncbi, ['TP53', 'hsa-miR-21'], [TP53]);
+    const genes = ['hsa-miR-21-5p', 'TP53', 'MIMAT0000076', 'hsa-miR-21'];
+    const { lookups } = await lookUp(genes, [HUMAN]);
+    const answers = (lookups as GeneLookups).get(HUMAN);
+    expect(answers?.map(({ input, status: found }) => [input, found])).toEqual([
+      ['hsa-miR-21-5p', 'unknown_gene'],
+      ['TP53', 'resolved'],
+      ['MIMAT0000076', 'unknown_gene'],
+      ['hsa-miR-21', 'unknown_gene'],
+    ]);
+  });
+
+  it('is a gap for a microRNA when no organism could be looked up', async () => {
+    ncbi.datasets(genePath(['TP53'], MOUSE), status(503));
+    const { lookups, gaps } = await lookUp(['TP53', 'mmu-miR-21a-5p'], [MOUSE]);
+    expect(lookups).toEqual(new Map([[MOUSE, undefined]]));
+    expect(gaps.map(({ part }) => part)).toEqual(['genes of Mus musculus']);
+  });
+
   it('passes on that human genes were read from an older table', async () => {
     ncbi.datasets(genePath(['TP53']), status(503));
     ncbi.file(HUMAN_TABLE_PATH, gz(fixtureText('genes/human-gene-table.tsv')));
@@ -728,6 +748,143 @@ describe('ERBB2 and TP53 as the gene service reports them', () => {
     expect(lookups.get(HUMAN)).toMatchObject([
       { as: 'symbol', gene: erbb2 },
       { as: 'alias', gene: tp53 },
+    ]);
+  });
+});
+
+describe('a mature microRNA without its strand', () => {
+  const mir21: GeneRef = {
+    geneId: '406991',
+    symbol: 'MIR21',
+    synonyms: ['MIRN21', 'hsa-mir-21', 'miR-21'],
+    ensemblIds: ['ENSG00000284190'],
+    taxId: 9606,
+  };
+  const gene = (id: string, symbol: string): GeneRef => ({ ...mir21, geneId: id, symbol });
+  const genes = ['hsa-miR-21'];
+  const asGene = { [HUMAN]: [resolved('hsa-miR-21', mir21, 'alias')] };
+  const let7a = [gene('406881', 'MIRLET7A1'), gene('406882', 'MIRLET7A2')];
+  const severalGenes: Record<string, GeneResolution[]> = {
+    [HUMAN]: [{ input: 'hsa-let-7a', status: 'ambiguous', candidates: let7a }],
+  };
+
+  it('has the rows of its gene on a platform of genes, as an alias of it', async () => {
+    serveAnnotation(ncbi, 'GPL1', [
+      ['a', '406991', 'MIR21'],
+      ['b', '406991///81671', 'MIR21///VMP1'],
+      ['c', '7157', 'TP53'],
+    ]);
+    const { found, repeated, unresolved } = await rowsOf(array(), { genes }, asGene, [
+      'a',
+      'b',
+      'c',
+    ]);
+    const matched = [{ input: 'hsa-miR-21', as: 'alias', via: 'gene_id' }];
+    expect(found).toEqual([
+      { featureId: 'a', matched, genes: [{ geneId: '406991', symbol: 'MIR21' }] },
+      {
+        featureId: 'b',
+        matched,
+        genes: [
+          { geneId: '406991', symbol: 'MIR21' },
+          { geneId: '81671', symbol: 'VMP1' },
+        ],
+      },
+    ]);
+    expect(repeated).toEqual([['MIR21', 2]]);
+    expect(unresolved).toEqual([]);
+    // NCBI's annotation settles it, as it does for a gene.
+    expect(ncbi.requests('viewer')).toEqual([]);
+  });
+
+  it('is not measured on a platform of genes that has no row for its gene', async () => {
+    serveAnnotation(ncbi, 'GPL1', [['c', '7157', 'TP53']]);
+    serveSubmitterTable(ncbi, 'GPL1', ['SEQUENCE'], [['c', 'ACGT']]);
+    const { unresolved } = await rowsOf(array(), { genes }, asGene, ['c']);
+    expect(unresolved).toMatchObject([
+      { input: 'hsa-miR-21', reason: 'not_measured', candidates: [{ geneId: '406991' }] },
+    ]);
+  });
+
+  it("has the row of its gene in NCBI's counts, and one named by the gene itself", async () => {
+    ncbi.file(HUMAN_TABLE_PATH, gz(fixtureText('genes/human-gene-table.tsv')));
+    const byGene = { [HUMAN]: [resolved('hsa-miR-21', tp53, 'alias')] };
+    const { found } = await rowsOf(counts, { genes }, byGene, ['7157']);
+    expect(found).toMatchObject([
+      { featureId: '7157', matched: [{ input: 'hsa-miR-21', as: 'alias', via: 'gene_id' }] },
+    ]);
+    serveNoAnnotation(ncbi, 'GPL1');
+    serveSubmitterTable(ncbi, 'GPL1', ['SEQUENCE'], [['MIR21', 'ACGT']]);
+    expect((await rowsOf(array(), { genes }, asGene, ['MIR21'])).found).toMatchObject([
+      { featureId: 'MIR21', matched: [{ input: 'hsa-miR-21', as: 'alias', via: 'symbol' }] },
+    ]);
+  });
+
+  it('has the row of its gene by a name with its strand that NCBI gives the gene', async () => {
+    ncbi.file(HUMAN_TABLE_PATH, gz(fixtureText('genes/human-gene-table.tsv')));
+    const byGene = { [HUMAN]: [resolved('MIR17-5p', tp53, 'alias')] };
+    const { found } = await rowsOf(counts, { genes: ['MIR17-5p'] }, byGene, ['7157']);
+    expect(found).toMatchObject([
+      { featureId: '7157', matched: [{ input: 'MIR17-5p', as: 'alias', via: 'gene_id' }] },
+    ]);
+  });
+
+  it('has no row of its gene that names another microRNA, nor any beside a row of its own', async () => {
+    serveNoAnnotation(ncbi, 'GPL1', 'GPL2');
+    const columns = ['GENE_SYMBOL', 'miRNA'];
+    const strands = [
+      ['a', 'MIR21', 'hsa-miR-21-5p'],
+      ['b', 'MIR21', 'hsa-miR-21-3p'],
+      ['c', 'MIR21', 'hsa-mir-21'],
+    ];
+    serveSubmitterTable(ncbi, 'GPL1', columns, strands);
+    const without = await rowsOf(array(), { genes }, asGene, ['a', 'b', 'c']);
+    expect(without.found).toEqual([]);
+    expect(without.unresolved).toMatchObject([
+      { reason: 'ambiguous', nearNames: ['hsa-miR-21-5p', 'hsa-miR-21-3p'] },
+    ]);
+
+    serveSubmitterTable(ncbi, 'GPL2', columns, [
+      ...strands,
+      ['d', 'MIR21', ''],
+      ['e', '', 'hsa-miR-21'],
+    ]);
+    const ref = array({ platform: 'GPL2' });
+    expect((await rowsOf(ref, { genes }, asGene, ['a', 'd', 'e'])).ids).toEqual(['e']);
+  });
+
+  it('stays ambiguous between genes on a platform of genes and in counts', async () => {
+    serveNoAnnotation(ncbi, 'GPL1');
+    serveSubmitterTable(ncbi, 'GPL1', ['GENE_SYMBOL'], [['z', 'TP53']]);
+    ncbi.file(HUMAN_TABLE_PATH, gz(fixtureText('genes/human-gene-table.tsv')));
+    for (const ref of [array(), counts]) {
+      const { unresolved } = await rowsOf(ref, { genes: ['hsa-let-7a'] }, severalGenes, ['z']);
+      expect(unresolved).toMatchObject([
+        {
+          input: 'hsa-let-7a',
+          reason: 'ambiguous',
+          candidates: [{ geneId: '406881' }, { geneId: '406882' }],
+        },
+      ]);
+    }
+  });
+
+  it('is not checked where only its gene could have a row and could not be looked up', async () => {
+    ncbi.file(HUMAN_TABLE_PATH, gz(fixtureText('genes/human-gene-table.tsv')));
+    const { unresolved } = await rowsOf(counts, { genes }, { [HUMAN]: undefined }, ['7157']);
+    expect(unresolved).toEqual([{ input: 'hsa-miR-21', reason: 'not_checked' }]);
+  });
+
+  it('keeps names with a strand and accessions from the rows of a gene', async () => {
+    serveAnnotation(ncbi, 'GPL1', [['a', '406991', 'MIR21']]);
+    serveSubmitterTable(ncbi, 'GPL1', ['GENE_SYMBOL'], [['a', 'MIR21']]);
+    const inputs = ['hsa-miR-21-5p', 'MIMAT0000076'];
+    const lookups = { [HUMAN]: inputs.map(unknown) };
+    const { found, unresolved } = await rowsOf(array(), { genes: inputs }, lookups, ['a']);
+    expect(found).toEqual([]);
+    expect(unresolved.map(({ reason }) => reason)).toEqual([
+      'platform_not_annotated',
+      'platform_not_annotated',
     ]);
   });
 });

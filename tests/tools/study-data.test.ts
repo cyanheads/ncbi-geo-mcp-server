@@ -5,6 +5,7 @@
 
 import { describe, expect, it } from 'vitest';
 import {
+  countedSamples,
   isReadableTable,
   libraryGroups,
   singleCellEvidence,
@@ -32,6 +33,9 @@ const studyWith = (fields: Partial<StudyRecord> = {}): StudyRecord => ({
   studyTypes: [],
   subSeriesOf: [],
   superSeriesOf: [],
+  reanalysisOf: [],
+  reanalyzedBy: [],
+  otherRelations: [],
   taxIds: [],
   title: 'A study',
   ...fields,
@@ -71,20 +75,22 @@ const file = (name: string, type: string, fields: Partial<RemoteFile> = {}): Rem
   ...fields,
 });
 
+const counts = (valueType: MatrixRef['valueType'], sampleIds: string[]): MatrixRef => ({
+  source: 'ncbi_counts',
+  study: 'GSE900',
+  organisms: ['Homo sapiens'],
+  valueType,
+  sampleIds,
+  compressedBytes: 1_200,
+  url: `https://example.org/${valueType}`,
+});
+
 describe('standardMatrices', () => {
-  const counts = (valueType: MatrixRef['valueType'], sampleIds: string[]): MatrixRef => ({
-    source: 'ncbi_counts',
-    study: 'GSE900',
-    organisms: ['Homo sapiens'],
-    valueType,
-    sampleIds,
-    compressedBytes: 1_200,
-    url: `https://example.org/${valueType}`,
-  });
   const header = (platform: string, sampleIds: string[], rowCount = 100): MatrixHeader => ({
     platform,
     sampleIds,
     rowCount,
+    sampleOrganisms: [],
     study: 'GSE900',
     studyTaxIds: [],
     superSeriesOf: [],
@@ -106,11 +112,11 @@ describe('standardMatrices', () => {
       hasValues: true,
       readable: true,
       sampleCount: 2,
-      samplesMissing: ['GSM2'],
+      samplesMissingTotal: 1,
       sizeBytes: 1_200,
       url: 'https://example.org/raw_count',
     });
-    expect(matrices[1]?.samplesMissing).toEqual([]);
+    expect(matrices[1]?.samplesMissingTotal).toBe(0);
   });
 
   it('holds a Series Matrix against the samples of its platform, which can fill several files', () => {
@@ -124,13 +130,45 @@ describe('standardMatrices', () => {
     const matrices = standardMatrices(studyWith(), [], files, sheet);
     // GSM3 is in neither file of its platform. GSM2 is in the other one, so the first does not lack it.
     expect(matrices.map(({ samplesMissing }) => samplesMissing)).toEqual([['GSM3'], ['GSM3'], []]);
+    expect(matrices.map(({ samplesMissingTotal }) => samplesMissingTotal)).toEqual([1, 1, 0]);
     expect(matrices.map(({ sampleCount }) => sampleCount)).toEqual([1, 1, 1]);
   });
 
   it('does not call anything missing when the samples are not known', () => {
     const [matrix] = standardMatrices(studyWith(), [], [header('GPL1', ['GSM1'])], undefined);
     expect(matrix).not.toHaveProperty('samplesMissing');
+    expect(matrix).not.toHaveProperty('samplesMissingTotal');
     expect(matrix).not.toHaveProperty('sizeBytes');
+  });
+
+  it('does not call a Series Matrix complete while a sample of the study could not be read', () => {
+    // Whether GSM3 is on GPL1 is not known.
+    const study = studyWith({ sampleIds: ['GSM1', 'GSM2', 'GSM3'] });
+    const sheet = sheetOf(sampleWith('GSM1'), sampleWith('GSM2'));
+    const [counted, matrix] = standardMatrices(
+      study,
+      [counts('tpm', ['GSM1', 'GSM2'])],
+      [header('GPL1', ['GSM1', 'GSM2'])],
+      sheet,
+    );
+    expect(matrix).not.toHaveProperty('samplesMissing');
+    expect(matrix).not.toHaveProperty('samplesMissingTotal');
+    // The counts are held against the study's own list, which names it.
+    expect(counted?.samplesMissingTotal).toBe(1);
+  });
+
+  it('does not call a sample missing that a file nobody could read may hold', () => {
+    const sheet = sheetOf(
+      sampleWith('GSM1'),
+      sampleWith('GSM2'),
+      sampleWith('GSM3', { platform: 'GPL2' }),
+    );
+    const files = [header('GPL1', ['GSM1']), header('GPL2', ['GSM3'])];
+    const matrices = standardMatrices(studyWith(), [], files, sheet, { hasUnreadHeader: true });
+    expect(matrices[0]).not.toHaveProperty('samplesMissing');
+    expect(matrices[0]).not.toHaveProperty('samplesMissingTotal');
+    // Nothing of GPL2 is missing, whatever the other file holds.
+    expect(matrices[1]).toMatchObject({ samplesMissing: [], samplesMissingTotal: 0 });
   });
 
   it('keeps a matrix with an empty table, and says that it has no values', () => {
@@ -153,6 +191,44 @@ describe('standardMatrices', () => {
 
   it('is empty for a study without any', () => {
     expect(standardMatrices(studyWith(), [], [], undefined)).toEqual([]);
+  });
+});
+
+describe('countedSamples', () => {
+  const study = studyWith({ sampleIds: ['GSM4', 'GSM1', 'GSM2', 'GSM3', 'GSM5'] });
+  const all = (sampleIds: string[]) =>
+    (['tpm', 'fpkm', 'raw_count'] as const).map((valueType) => counts(valueType, sampleIds));
+
+  it('names the shorter side once, whole and in the order of the study', () => {
+    expect(countedSamples(study, all(['GSM1', 'GSM4']))).toEqual({
+      samplesWithCounts: ['GSM4', 'GSM1'],
+    });
+    expect(countedSamples(study, all(['GSM3', 'GSM2', 'GSM1']))).toEqual({
+      samplesWithoutCounts: ['GSM4', 'GSM5'],
+    });
+  });
+
+  it('names the ones left out when both sides are as long', () => {
+    const four = studyWith({ sampleIds: ['GSM1', 'GSM2', 'GSM3', 'GSM4'] });
+    expect(countedSamples(four, all(['GSM1', 'GSM2']))).toEqual({
+      samplesWithoutCounts: ['GSM3', 'GSM4'],
+    });
+  });
+
+  it('names neither when no sample is left out, or no count file is there', () => {
+    expect(countedSamples(study, all(['GSM1', 'GSM2', 'GSM3', 'GSM4', 'GSM5']))).toEqual({});
+    expect(countedSamples(study, [])).toEqual({});
+  });
+
+  it('names neither when the files leave out different samples', () => {
+    const files = [counts('tpm', ['GSM1']), counts('raw_count', ['GSM2'])];
+    expect(countedSamples(study, files)).toEqual({});
+    const whole = [counts('tpm', study.sampleIds), counts('raw_count', ['GSM2'])];
+    expect(countedSamples(study, whole)).toEqual({});
+  });
+
+  it('leaves out a sample of the file that the study no longer lists', () => {
+    expect(countedSamples(study, all(['GSM1', 'GSM99']))).toEqual({ samplesWithCounts: ['GSM1'] });
   });
 });
 

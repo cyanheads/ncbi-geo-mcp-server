@@ -68,8 +68,10 @@ describe('readMatrixFile', () => {
       compressedBytes: bytes.byteLength,
       fileDate: '2026-10-03',
       platform: 'GPL96',
+      firstRowIds: ['1007_s_at', '1053_at', '117_at'],
       rowCount: 22283,
       sampleIds: ['GSM21203', 'GSM21204', 'GSM21205'],
+      sampleOrganisms: ['Homo sapiens'],
       superSeriesOf: [],
       studyTaxIds: [9606],
     });
@@ -191,6 +193,7 @@ describe('readMatrixFile', () => {
     ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO).replace('"p1"\t1', blank)));
     const { header, samples } = await read();
     expect(header.rowCount).toBe(0);
+    expect(header).not.toHaveProperty('firstRowIds');
     expect(samples).toHaveLength(2);
   });
 
@@ -206,7 +209,19 @@ describe('readMatrixFile', () => {
     expect((await read()).header.superSeriesOf).toEqual(['GSE7', 'GSE8']);
   });
 
-  it('ends the download at the first row of the table', async () => {
+  it('names the rows the table starts with, and does not look past blank lines after them', async () => {
+    const header = async (...rows: string[]) => {
+      const table = ['"ID_REF"\t"x"', ...rows].join('\n');
+      ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO).replace('"ID_REF"\t"x"', table)));
+      return (await read()).header;
+    };
+    const blank = Array.from({ length: 50 }, () => '\t');
+    const rows = ['"a ""b"""\t1', 'c\t2', 'd\t3', 'e\t4'];
+    expect((await header(...blank, ...rows)).firstRowIds).toEqual(['a "b"', 'c', 'd']);
+    expect((await header('a\t1', ...blank, 'z\t2')).firstRowIds).toEqual(['a']);
+  });
+
+  it('ends the download at the first rows of the table', async () => {
     const table = Array.from({ length: 40_000 }, (_, index) =>
       createHash('sha256').update(`${index}`).digest('hex'),
     ).join('\n');

@@ -1,5 +1,5 @@
 /**
- * @fileoverview GEO's search index through E-utilities: searches, record summaries, the studies of a paper, and platforms by name.
+ * @fileoverview GEO's search index through E-utilities: searches, record summaries, the studies of a paper, platforms by name, and the SRA runs of samples.
  * @module services/entrez/entrez-service
  */
 
@@ -10,12 +10,14 @@ import { isoDate } from '@/services/ncbi/dates.js';
 import { removeEmails } from '@/services/ncbi/email-addresses.js';
 import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
 import { EUTILS_HOST } from '@/services/ncbi/hosts.js';
-import { plainText } from '@/services/ncbi/plain-text.js';
+import { looseText, plainText } from '@/services/ncbi/plain-text.js';
 import type { EntrezSummary } from '@/services/ncbi/types.js';
 import { unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
 import { type EntrezService, getServices, type TermCount } from '@/services/services.js';
 import { quoted } from './field-tags.js';
+import { type Publication, readPublication } from './publication.js';
 import { buildPlatformQuery, isStudyUid, readMisses, studyOfUid, taxon } from './query-builder.js';
+import { createRunReader } from './sra-runs.js';
 
 /** Records in one `esummary` request. */
 const SUMMARY_BATCH = 500;
@@ -71,6 +73,11 @@ const SummarySchema = z.object({
   extrelations: z
     .array(z.object({ relationtype: z.string(), targetobject: z.string() }))
     .optional(),
+});
+
+/** A paper's summary in PubMed. A PMID without one has an `error` in its place. */
+const PaperSchema = z.object({
+  articleids: z.array(z.object({ idtype: z.string(), value: z.string() })),
 });
 
 const LinksSchema = z.object({
@@ -135,14 +142,16 @@ export function createEntrezService(): EntrezService {
       return heldSummaries(uids, found);
     },
 
+    runs: createRunReader(),
+
     async studiesForPaper(publication, ctx) {
-      const { pmid, doi } = readPublication(publication);
-      const pmids = pmid ? [pmid] : doi ? await pmidsOfDoi(doi, ctx) : [];
-      const [first] = pmids;
+      const paper = readPublication(publication);
+      const pmids = await pmidsOf(paper, ctx);
+      const [pmid] = pmids;
       return {
-        ...(first && { pmid: first }),
-        ...(doi && { doi }),
-        accessions: first ? await studiesOfPmids(pmids, ctx) : [],
+        ...paper,
+        ...(pmid && { pmid }),
+        accessions: pmid ? await studiesOfPmids(pmids, ctx) : [],
       };
     },
 
@@ -277,39 +286,42 @@ function toSummary(uid: string, record: z.infer<typeof SummarySchema>): EntrezSu
   };
 }
 
-/** A PMID or a DOI from input text, bare or in a URL of PubMed or doi.org. Fails with `invalid_publication`. */
-function readPublication(publication: string): { pmid?: string; doi?: string } {
-  const typed = plainText(publication);
-  const pmid =
-    /^(?:pmid:? ?)?0*([1-9]\d{0,8})$/i.exec(typed)?.[1] ??
-    /^(?:https?:\/\/)?(?:www\.)?(?:pubmed\.ncbi\.nlm\.nih\.gov|ncbi\.nlm\.nih\.gov\/pubmed)\/0*([1-9]\d{0,8})(?:[/?#]|$)/i.exec(
-      typed,
-    )?.[1];
-  if (pmid) return { pmid };
-
-  const [, url, rest] =
-    /^(?:doi:? ?)?((?:https?:\/\/)?(?:dx\.)?doi\.org\/)?(10\.\d{4,9}(?:\/|%2F)\S+)$/i.exec(typed) ??
-    [];
-  const doi = (url ? decodedPath(rest) : rest)?.replace(/[.,;]+$/, '');
-  if (doi?.includes('/')) return { doi };
-  throw validationError(`"${publication}" is not a PMID, a DOI, or a doi.org URL.`, {
-    reason: 'invalid_publication',
-  });
+/** The PMIDs of a paper. None when PubMed has no record of its DOI or PMCID. */
+async function pmidsOf(paper: Publication, ctx: Context): Promise<string[]> {
+  if ('pmid' in paper) return [paper.pmid];
+  if ('pmcid' in paper) return pmidsOfPmcid(paper.pmcid, ctx);
+  return (await searchPubMed(`${quoted(paper.doi)}[doi]`, ctx)).pmids;
 }
 
-/** The end of a URL without its query and fragment, percent-decoded. `undefined` when the encoding is broken. */
-function decodedPath(path = ''): string | undefined {
-  try {
-    return decodeURIComponent(path.replace(/[?#].*$/, ''));
-  } catch {
-    return;
-  }
-}
-
-async function pmidsOfDoi(doi: string, ctx: Context): Promise<string[]> {
-  const params = { db: 'pubmed', term: `${quoted(doi)}[doi]` };
+async function searchPubMed(
+  term: string,
+  ctx: Context,
+): Promise<{ pmids: string[]; isWhole: boolean }> {
+  const params = { db: 'pubmed', term, retmax: String(SUMMARY_BATCH) };
   const { esearchresult } = await getServices().http.eutils('esearch', params, SearchSchema, ctx);
-  return esearchresult.idlist;
+  const { count, idlist } = esearchresult;
+  if (idlist.length === 0 && Number(count) > 0) throw unrecognizedAnswer(EUTILS_HOST);
+  return { pmids: idlist, isWhole: idlist.length === Number(count) };
+}
+
+/**
+ * The papers whose own record has the PMCID. Fails when none of those read has it and some went unread, since then
+ * nothing says that PubMed lacks the paper.
+ */
+async function pmidsOfPmcid(pmcid: string, ctx: Context): Promise<string[]> {
+  // The article identifiers alone. Entrez reads `[pmcid]` as every field, and 99 records hold PMC1 in one.
+  const { pmids, isWhole } = await searchPubMed(`${quoted(pmcid)}[aid]`, ctx);
+  if (pmids.length === 0) return [];
+  const params = { db: 'pubmed', id: pmids.join(',') };
+  const { result } = await getServices().http.eutils('esummary', params, SummariesSchema, ctx);
+  let isAllRead = isWhole;
+  const holders = pmids.filter((pmid) => {
+    const { data } = PaperSchema.safeParse(result[pmid]);
+    if (!data) isAllRead = false;
+    return data?.articleids.some(({ idtype, value }) => idtype === 'pmc' && value === pmcid);
+  });
+  if (holders.length === 0 && !isAllRead) throw unrecognizedAnswer(EUTILS_HOST);
+  return holders;
 }
 
 async function studiesOfPmids(pmids: string[], ctx: Context): Promise<string[]> {
@@ -324,13 +336,13 @@ async function studiesOfPmids(pmids: string[], ctx: Context): Promise<string[]> 
  * before it, and the platform's organisms in parentheses after it. Other parentheses tell versions apart.
  */
 function isNamed({ title, organisms }: EntrezSummary, name: string): boolean {
-  const wanted = plainText(name).toLowerCase();
+  const wanted = looseText(name);
   const plain = plainText(title);
   const inParentheses = /\((.*)\)$/.exec(plain)?.[1] ?? '';
   const isOrganism = organisms.some((organism) => inParentheses.includes(plainText(organism)));
   const forms = [plain, ...(isOrganism ? [plain.replace(/ *\(.*\)$/, '')] : [])];
   return forms.some((form) =>
-    [form, form.replace(/^\[[^\]]*\] */, '')].some((variant) => variant.toLowerCase() === wanted),
+    [form, form.replace(/^\[[^\]]*\] */, '')].some((variant) => looseText(variant) === wanted),
   );
 }
 

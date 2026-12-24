@@ -14,10 +14,16 @@ import { sqlValue } from './sql-value.js';
 import { emptyRow, type Row, type Stage, schemaOf, sourceTool } from './stage-writer.js';
 import type { TableSource } from './table-metadata.js';
 
-/** Joins the genes of a feature that has several, as NCBI writes them. */
+/** Joins the genes or microRNAs of a feature that has several, as NCBI writes genes. */
 const GENE_SEPARATOR = ' /// ';
 
-const FEATURE_COLUMNS = ['feature_id', 'gene_id', 'symbol'];
+const GENE_COLUMNS = ['feature_id', 'gene_id', 'symbol'];
+
+/** The columns before those of the samples. A matrix has one for microRNAs when its rows are known to measure any. */
+function featureColumns(annotation: ReadonlyMap<string, FeatureAnnotation>): string[] {
+  const hasMicroRnas = annotation.values().some(({ microRNAs }) => microRNAs);
+  return hasMicroRnas ? [...GENE_COLUMNS, 'microrna'] : GENE_COLUMNS;
+}
 
 const VALUE_NAMES = {
   tpm: 'TPM computed by NCBI',
@@ -27,8 +33,8 @@ const VALUE_NAMES = {
 } as const satisfies Record<MatrixRef['valueType'], string>;
 
 /** One row per value of the wide table, nulls kept. */
-function longView(wide: string): string {
-  const keys = FEATURE_COLUMNS.join(', ');
+function longView(wide: string, features: readonly string[]): string {
+  const keys = features.join(', ');
   return `SELECT ${keys}, gsm, value FROM ${wide} UNPIVOT INCLUDE NULLS (value FOR gsm IN (COLUMNS(* EXCLUDE (${keys}))))`;
 }
 
@@ -70,7 +76,10 @@ async function* wideRows(
   ref: MatrixRef,
   columns: readonly SampleColumn[],
   featureIds: ReadonlySet<string> | undefined,
-  annotation: ReadonlyMap<string, FeatureAnnotation>,
+  {
+    annotation,
+    hasMicroRnas,
+  }: { annotation: ReadonlyMap<string, FeatureAnnotation>; hasMicroRnas: boolean },
   ctx: Context,
 ): AsyncGenerator<Row> {
   let valueCount = 0;
@@ -84,6 +93,7 @@ async function* wideRows(
     row.feature_id = featureId;
     row.gene_id = genes?.geneIds.join(GENE_SEPARATOR) || null;
     row.symbol = genes?.symbols.join(GENE_SEPARATOR) || null;
+    if (hasMicroRnas) row.microrna = genes?.microRNAs?.join(GENE_SEPARATOR) || null;
     for (const { gsm, position } of columns) row[gsm] = sqlValue(values[position], 'number');
     yield row;
   }
@@ -127,7 +137,9 @@ export function matrixStage(
     scale: ref.source === 'ncbi_counts' ? 'linear' : 'unknown',
     ...(narrowedBy && { narrowedBy }),
   };
-  const severalGenes = `A feature with several genes has them joined with "${GENE_SEPARATOR}".`;
+  const features = featureColumns(annotation);
+  const hasMicroRnas = features.includes('microrna');
+  const severalGenes = `A feature with several genes${hasMicroRnas ? ' or microRNAs' : ''} has them joined with "${GENE_SEPARATOR}".`;
 
   return {
     origin: `matrix ${ref.url}`,
@@ -138,15 +150,15 @@ export function matrixStage(
         {
           name: wide,
           description: `One row per feature, one column per sample: ${VALUE_NAMES[ref.valueType]}. ${severalGenes}`,
-          schema: [...schemaOf('VARCHAR', FEATURE_COLUMNS), ...schemaOf('DOUBLE', gsms)],
-          rows: wideRows(ref, columns, featureIds, annotation, ctx),
+          schema: [...schemaOf('VARCHAR', features), ...schemaOf('DOUBLE', gsms)],
+          rows: wideRows(ref, columns, featureIds, { annotation, hasMicroRnas }, ctx),
           source,
         },
         {
           name: view,
           description: `One row per feature and sample, over ${wide}: ${VALUE_NAMES[ref.valueType]}. ${severalGenes}`,
-          select: longView(wide),
-          columnCount: FEATURE_COLUMNS.length + 2,
+          select: longView(wide, features),
+          columnCount: features.length + 2,
           rowsPerTableRow: columns.length,
           source,
         },

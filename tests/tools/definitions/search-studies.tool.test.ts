@@ -25,6 +25,7 @@ import {
   foundWithout,
   halfAnAnswer,
   paperLinks,
+  paperRecords,
   realRecords,
   searchesSent,
 } from '../../helpers/search-answers.js';
@@ -73,9 +74,12 @@ describe('a search', () => {
       queryAsRead: 'gse[ETYP] AND (infection) AND ("human"[ORGN])',
       studyTypesApplied: [],
     });
-    for (const absent of ['nextOffset', 'publication', 'notice']) {
+    for (const absent of ['nextOffset', 'publication']) {
       expect(data).not.toHaveProperty(absent);
     }
+    expect(data.notice).toBe(
+      'GSE142150 is a SuperSeries, which repeats the samples of its parts. The parts can be results too, so do not count both.',
+    );
     expect(data.studies.map(({ accession }) => accession)).toEqual([
       'GSE142150',
       'GSE164073',
@@ -329,6 +333,17 @@ describe('text as people paste it', () => {
   });
 });
 
+it('does not say that a SuperSeries without samples repeats those of its parts', async () => {
+  serveStudies(1, {
+    summary: 'This SuperSeries is composed of the SubSeries listed below.',
+    n_samples: '',
+  });
+  const { data, text } = await search({ query: 'methylation' });
+  expect(data.studies).toHaveLength(1);
+  expect(data).not.toHaveProperty('notice');
+  expect(text).not.toContain('SuperSeries, which repeats');
+});
+
 describe('a paper', () => {
   const SHARED =
     'These studies share a paper. One may be a SuperSeries that repeats the others: check with ncbigeo_get_study before counting samples across them.';
@@ -378,6 +393,49 @@ describe('a paper', () => {
       expect(text).toContain(`Paper: PMID 34022129, DOI ${DOI}, studies GEO links to it: 2`);
     },
   );
+
+  it.each(['PMC8126605', 'https://pmc.ncbi.nlm.nih.gov/articles/PMC8126605.1/'])(
+    'by %j is looked up in PubMed first, and names the PMID it used',
+    async (publication) => {
+      servePaper();
+      ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '34022129': 'PMC8126605' }));
+      const { data, text } = await search({ publication, file_types: ['CSV'] });
+      expect(data).toMatchObject({ total: 2, notice: SHARED });
+      expect(data.publication).toEqual({ pmid: '34022129', pmcid: 'PMC8126605', studyCount: 2 });
+      expect(text).toContain('Paper: PMID 34022129, PMCID PMC8126605, studies GEO links to it: 2');
+      expect(terms()).toEqual([
+        'gse[ETYP] AND ("GSE165477"[ACCN] OR "GSE164073"[ACCN]) AND ("CSV"[SFIL])',
+      ]);
+    },
+  );
+
+  it('whose PMCID PubMed lacks is not said to have no study', async () => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found([], { notFound: ['"PMC99999999"[aid]'] }));
+    const { data, text } = await search({ publication: 'pmc99999999' });
+    expect(data).toMatchObject({
+      studies: [],
+      total: 0,
+      notice:
+        "PubMed has no record of this PMCID, so GEO's links to the paper cannot be read. Search the title words or an author.",
+    });
+    expect(data.publication).toEqual({ pmcid: 'PMC99999999' });
+    expect(text).toContain(
+      'Paper: no PMID, since PubMed lacks the PMCID, PMCID PMC99999999, linked studies unknown',
+    );
+    expect(ncbi.requests()).toHaveLength(1);
+  });
+
+  it('by a PMCID that could not be looked up fails, and is not called unknown', async () => {
+    ncbi.eutils('esearch', {}, answerBy({ pubmed: found(['34022129']) }));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({}));
+    const answer = await search({ publication: 'PMC8126605' });
+    expectFailure(
+      answer,
+      JsonRpcErrorCode.ServiceUnavailable,
+      'upstream_unavailable',
+      'nothing is known about this request',
+    );
+  });
 
   it('with one study is no reason for a warning', async () => {
     ncbi.eutils('esummary', {}, summaries([summary('GSE901')]));
@@ -467,8 +525,8 @@ describe('a paper', () => {
   });
 
   it.each([
-    'PMC8143390',
-    'https://www.ncbi.nlm.nih.gov/pmc/articles/PMC8143390/',
+    'PMC',
+    'https://www.ncbi.nlm.nih.gov/pmc/',
     'Response to SARS-CoV-2 infection in cornea',
     '0',
     'https://doi.org/10.1016/%E0%A4%A',
@@ -478,9 +536,9 @@ describe('a paper', () => {
       answer,
       JsonRpcErrorCode.ValidationError,
       'invalid_publication',
-      "Pass a PMID such as 34022129 or a DOI, or put the paper's title words in query.",
+      "Pass a PMID such as 34022129, a PMCID such as PMC8126605, or a DOI, or put the paper's title words in query.",
     );
-    expect(answer.failure?.message).toContain(`"${publication}" is not a PMID, a DOI`);
+    expect(answer.failure?.message).toContain(`"${publication}" is not the PMID, PMCID, or DOI`);
     expect(ncbi.requests()).toHaveLength(0);
   });
 });
@@ -725,8 +783,23 @@ describe('a filter that Entrez reads more widely than it was meant', () => {
     const attributes = [{ names: ['genotype', 'strain'], values: ['Trp53-/-', 'wild-type'] }];
     const { data } = await search({ attributes });
     expect(data.notice).toBe(
-      'Entrez ignores +, -, <, and > in attribute values, so Trp53-/- also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.',
+      'Entrez ignores +, -, <, >, and * in attribute values, so Trp53-/- also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.',
     );
+  });
+
+  // GSE157103 has women, and one sample aged 27, a man's: a study search for both finds it, a sample search nothing.
+  it('has several attributes said to hold for samples of their own', async () => {
+    const attributes = [
+      { names: ['Sex'], values: ['female'] },
+      { names: ['age (years)'], values: ['27'] },
+    ];
+    const caution =
+      'Each attributes entry can hold for a different sample of a study. ncbigeo_search_samples finds samples that have them all.';
+    serveStudies(1);
+    expect((await search({ attributes })).data.notice).toBe(caution);
+    expect((await search({ attributes: attributes.slice(0, 1) })).data.notice).toBeUndefined();
+    serveNothing({ counts: {} });
+    expect((await search({ attributes })).data.notice).not.toContain(caution);
   });
 
   it('has the readings of an author named, and not the one that has no record', async () => {

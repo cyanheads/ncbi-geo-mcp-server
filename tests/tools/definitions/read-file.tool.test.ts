@@ -7,6 +7,7 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileTool } from '@/mcp-server/tools/definitions/read-file.tool.js';
+import { serveGeneNames, TP53 } from '../../helpers/expression-data.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixture, fixtureText, lines } from '../../helpers/fixtures.js';
 import { matrixFolder } from '../../helpers/geo-records.js';
@@ -57,7 +58,7 @@ function expectNoFileRead({ failure, text }: Awaited<ReturnType<typeof readFile>
     { ...(failure && { failure }), text: text.replaceAll('\\\n', '\n') },
     JsonRpcErrorCode.NotFound,
     'all_files_failed',
-    'The message gives the reason for each file, and the address of one that is too large, to download it.',
+    'Act on the reason the message gives for each file: take names from ncbigeo_list_files, and download a file that is too large from its URL in the message.',
   );
 }
 
@@ -116,7 +117,14 @@ describe('a table', () => {
     ]);
     // Library sizes, added up by hand from the five rows.
     expect(data.columns).toEqual([
-      { name: 'Gene', type: 'text', role: 'identifier', idType: 'symbol', missing: 0 },
+      {
+        name: 'Gene',
+        type: 'text',
+        role: 'identifier',
+        idType: 'symbol',
+        examples: ['A1BG', 'A1BG-AS1', 'A1CF'],
+        missing: 0,
+      },
       ...[646, 697, 629, 470, 511, 500].map((sum, n) => ({
         name: titles[n],
         type: 'number',
@@ -529,6 +537,20 @@ describe('columns', () => {
     }
   });
 
+  it('finds a name without its accents, but first the one that has those asked for', async () => {
+    serveTable(tsv(['Gène', 'Gene', 'Écart type'], ['TP53', 'x', 2]));
+    for (const [asked, found] of [
+      ['ecart type', 'Écart type'],
+      ['GENE', 'Gene'],
+      ['GÈNE', 'Gène'],
+    ] as const) {
+      const { data } = await readFile({ files: [COUNTS], columns: [asked] });
+      expect(data.shownColumns, asked).toEqual([found]);
+    }
+    const { failure } = await readFile({ files: [COUNTS], columns: ['gëne'] });
+    expect(failure?.data.reason).toBe('unknown_column');
+  });
+
   it('refuses a name no column has, or that several have but for their case, and lists the names', async () => {
     serveTable(tsv(['Gene', 'Log FC', 'log fc'], ['TP53', 3, 4]));
     const answer = await readFile({ files: [COUNTS], columns: ['Gene', 'LOG FC', 'padj'] });
@@ -676,6 +698,80 @@ describe('contains', () => {
     expect(data).toMatchObject({ rows: [], totalRows: 4, matchedRows: 0 });
     expect(data).not.toHaveProperty('nextOffset');
     expect(text).toContain('4 in the files, 0 selected.');
+    expect(data.notice).toBe(
+      'No row has "kidney" in any cell. Column Gene holds identifiers such as TP53. Use contains with one of them.',
+    );
+    expect(data.columns[0]?.examples).toEqual(['TP53', 'MDM2', 'ACTB']);
+    expect(text).toContain('| symbol, such as `TP53`, `MDM2`, `ACTB` |');
+  });
+
+  it('that nothing has names every identifier column, also one that is not shown', async () => {
+    serveTable(
+      tsv(['id', 'symbol', 'S1'], ['ENSG00000141510', '', 1], ['ENSG00000135679', 'MDM2', 2]),
+    );
+    const { data } = await readFile({ files: [COUNTS], contains: 'x*y', columns: ['S1'] });
+    expect(data.columns.map(({ name }) => name)).toEqual(['S1']);
+    expect(data.columns[0]).not.toHaveProperty('examples');
+    expect(data.notice).toBe(
+      'No row has "x*y" in any cell. Columns id, symbol hold identifiers such as ENSG00000141510, MDM2. Use contains with one of them.',
+    );
+  });
+
+  it('that nothing has says so of a file without identifiers', async () => {
+    serveTable(tsv(['width', 'height'], [1.5, 2.5], [3.5, 4.5]));
+    const { data } = await readFile({ files: [COUNTS], contains: 'TP53' });
+    expect(data.notice).toContain(
+      'No row has "TP53" in any cell. The file shows no identifier to go by. Call again without genes and contains to see its rows.',
+    );
+  });
+
+  it('says nothing of the kind of a file without rows, or past the last page', async () => {
+    serveTable(tsv(['Gene', 'S1', 'S2']));
+    const empty = await readFile({ files: [COUNTS], contains: 'TP53' });
+    expect(empty.data.notice).toBeUndefined();
+    serveFile(ncbi, 'GSE900_more.txt.gz', four);
+    const past = await readFile({ files: ['GSE900_more.txt.gz'], contains: 'TP53', offset: 5 });
+    expect(past.data).toMatchObject({ rows: [], matchedRows: 1 });
+    expect(past.data.notice).toBeUndefined();
+  });
+
+  it('that no row of the genes has is named as what leaves none', async () => {
+    serveTable(four);
+    serveGeneNames(ncbi, ['TP53'], [TP53]);
+    const { data } = await readFile({ files: [COUNTS], genes: ['TP53'], contains: 'liver' });
+    expect(data.geneMatches).toMatchObject([{ status: 'matched', rows: 1 }]);
+    expect(data.matchedRows).toBe(0);
+    expect(data.notice).toContain('No row of these genes has "liver" in any cell.');
+  });
+});
+
+describe('the examples of a workbook and of submitter text', () => {
+  it('are those of the sheet that was read, numbers included', async () => {
+    const Genes = [
+      ['Gene', 'S1'],
+      ['TP53', 1.5],
+    ];
+    const IDs = [
+      ['GeneID', 'S1'],
+      [null, 1.5],
+      [7157, 2.5],
+      [672, 3.5],
+    ];
+    serveTable(await xlsx({ Genes, IDs }), 'GSE900_book.xlsx');
+    const { data } = await readFile({ files: ['GSE900_book.xlsx'], sheet: 'IDs', contains: 'q' });
+    expect(data.columns[0]).toMatchObject({ idType: 'gene_id', examples: ['7157', '672'] });
+    expect(data.notice).toContain('Column GeneID holds identifiers such as 672.');
+  });
+
+  it('stay data in the text', async () => {
+    const cell = '[x](evil)|<img src=x>';
+    serveTable(tsv(['Gene', 'S1'], [cell, 1.5]));
+    const { data, text } = await readFile({ files: [COUNTS], contains: 'nothing' });
+    expect(data.columns[0]?.examples).toEqual([cell]);
+    expect(data.notice).toContain(cell);
+    const [html = ''] = toHtml([text]);
+    expect(html).not.toMatch(/<img|href="evil"/);
+    expect(textOf(html, 'td')).toContain(`symbol, such as ${cell}`);
   });
 });
 

@@ -152,7 +152,7 @@ function renderTable(described: DescribedTable): string {
 
 export const dataframeDescribeTool = tool('ncbigeo_dataframe_describe', {
   description:
-    'Describe the tables staged on a canvas: columns, row counts, study, platform, source file and date, value type, and expiry. Needs the canvas_id a staging call returned. Read the column names here before writing SQL.',
+    'Describe the tables staged on a canvas: columns, row counts, study, platform, source file and date, value type, and expiry. Pass the staged.canvasId of a call with stage set to true as canvas_id. Read the column names here before writing SQL.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: false },
 
   errors: [

@@ -29,8 +29,16 @@ import {
 } from '../../helpers/expression-data.js';
 import { START, useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
-import { countPath, found, summaries, summary, supplFolder } from '../../helpers/geo-answers.js';
+import {
+  countPath,
+  found,
+  serveStudy,
+  summaries,
+  summary,
+  supplFolder,
+} from '../../helpers/geo-answers.js';
 import { matrixFolder, type SampleSpec } from '../../helpers/geo-records.js';
+import { toHtml } from '../../helpers/markdown.js';
 import { stalled, status, unreadable, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/tool-calls.js';
@@ -244,7 +252,7 @@ describe('genes on an array', () => {
       '- Every value in the file: 4.9 to 6608, with 0 cells missing',
       '- Samples selected: 3. Without values: none. Shown: 3.',
       '- Rows found: 2. Shown: 2.',
-      '- Same in every selected sample: no attribute',
+      '- Same in every selected sample: none of the attributes returned',
       'Data processing: the submitter gave no notes.',
       '**Column definitions**, from the record of GSM21203',
       '| `201746_at` | TP53 (7157) | TP53, read as symbol, via gene_id |',
@@ -423,6 +431,101 @@ describe('an input without a row', () => {
     expect(files).toHaveLength(2);
   });
 
+  it("on an array of designed sequences is looked up in its samples' organism", async () => {
+    serveFour({ taxa: { GPL1: 'synthetic construct' } });
+    serveNoAnnotation(ncbi, 'GPL1');
+    serveSubmitterTable(ncbi, 'GPL1', ['SEQUENCE'], [['p1', 'ACGT']]);
+    const { data } = await getExpression({ study: 'GSE900', genes: ['TP53'] });
+    expect(data.matrices).toMatchObject([{ organisms: ['Homo sapiens'], features: [] }]);
+    expect(reasonsOf(data)).toEqual([['TP53', 'platform_not_annotated']]);
+  });
+
+  describe('that is a row ID, or a gene to pass as one', () => {
+    it('comes with the first row IDs of the matrix, as it writes them', async () => {
+      serveAlzheimer();
+      const { data, text } = await getExpression({ study: 'GSE1297', features: ['201746'] });
+      expect(reasonsOf(data)).toEqual([['201746', 'unknown_feature']]);
+      const [matrix] = data.matrices;
+      expect(matrix).toMatchObject({ status: 'read', totalFeatures: 0 });
+      expect(matrix?.featureIdExamples).toEqual(['1007_s_at', '1053_at', '117_at']);
+      expect(text).toContain('- Row IDs are written like: `1007_s_at`, `1053_at`, `117_at`');
+    });
+
+    it('comes with them where the platform names no genes', async () => {
+      serveFour();
+      serveNoAnnotation(ncbi, 'GPL1');
+      serveSubmitterTable(ncbi, 'GPL1', ['SEQUENCE'], [['p1', 'ACGT']]);
+      const { data } = await getExpression({ study: 'GSE900', genes: ['TP53'] });
+      expect(reasonsOf(data)).toEqual([['TP53', 'platform_not_annotated']]);
+      expect(data.matrices[0]?.featureIdExamples).toEqual(['p1', 'p2', 'p3']);
+    });
+
+    it('comes with none for a gene that no row ID would help with', async () => {
+      serveFour();
+      serveSubmitterTable(ncbi, 'GPL1', ['GENE_SYMBOL'], [['p1', 'TP53']]);
+      serveGeneNames(ncbi, ['TP53', 'ALB', 'FOO9'], [TP53, { id: '213', symbol: 'ALB' }]);
+      const { data } = await getExpression({ study: 'GSE900', genes: ['TP53', 'ALB', 'FOO9'] });
+      expect(reasonsOf(data)).toEqual([
+        ['ALB', 'not_measured'],
+        ['FOO9', 'unknown_gene'],
+      ]);
+      expect(data.matrices[0]).not.toHaveProperty('featureIdExamples');
+    });
+
+    it('comes with those of the one matrix that lacks it', async () => {
+      serveTwoPlatforms();
+      serveNoAnnotation(ncbi, 'GPL2');
+      serveSubmitterTable(ncbi, 'GPL2', ['SEQUENCE'], [['m1', 'ACGT']]);
+      const { data } = await getExpression({ study: 'GSE900', genes: ['TP53'] });
+      expect(data.unresolved).toEqual([
+        { input: 'TP53', platform: 'GPL2', reason: 'platform_not_annotated' },
+      ]);
+      expect(data.matrices.map(({ featureIdExamples }) => featureIdExamples)).toEqual([
+        undefined,
+        ['m1'],
+      ]);
+      // A row ID that no matrix has is missing from both.
+      const both = await getExpression({ study: 'GSE900', features: ['x1'] });
+      expect(both.data.matrices.map(({ featureIdExamples }) => featureIdExamples)).toEqual([
+        ['h1'],
+        ['m1'],
+      ]);
+      const known = await getExpression({ study: 'GSE900', features: ['m1'] });
+      for (const matrix of known.data.matrices) {
+        expect(matrix).not.toHaveProperty('featureIdExamples');
+      }
+    });
+
+    it("comes with Gene IDs that NCBI's counts have rows for", async () => {
+      // A count file has a row for each gene of NCBI's table.
+      const ids = ['100287102', '653635', '10487'];
+      const rows = ids.map((id): [string, number, number] => [id, 1, 2]);
+      serveSequenced({ norm_counts_TPM: rows, norm_counts_FPKM: rows, raw_counts: rows });
+      const { data } = await getExpression({ study: 'GSE905', features: ['TP53'] });
+      expect(reasonsOf(data)).toEqual([['TP53', 'unknown_feature']]);
+      expect(data.matrices[0]?.featureIdExamples).toEqual(ids);
+      const again = await getExpression({ study: 'GSE905', features: ids });
+      expect(again.data).toMatchObject({ unresolved: [], matrices: [{ totalFeatures: 3 }] });
+    });
+
+    it('comes with none from a matrix that cannot be read', async () => {
+      serveFour({ values: { GPL1: [['p1', 'AA', 'AB', 'BB', 'AB']] } });
+      const { data } = await getExpression({ study: 'GSE900', features: ['x1'] });
+      expect(data.matrices[0]).toMatchObject({ status: 'not_numeric' });
+      expect(data.matrices[0]).not.toHaveProperty('featureIdExamples');
+    });
+
+    it('stays data in the text', async () => {
+      const id = '[x](evil)|<img src=x>';
+      serveFour({ values: { GPL1: [[id, 1, 2, 3, 4]] } });
+      const { data, text } = await getExpression({ study: 'GSE900', features: ['x1'] });
+      expect(data.matrices[0]?.featureIdExamples).toEqual([id]);
+      const [html = ''] = toHtml([text]);
+      expect(html).not.toMatch(/<img|href="evil"/);
+      expect(html).toContain('[x](evil)|&lt;img src=x&gt;');
+    });
+  });
+
   it('is found when the matrix has a row by its name', async () => {
     serveFour({
       values: {
@@ -542,6 +645,67 @@ describe('groups', () => {
     expect(matrix?.ungrouped).toEqual(['GSM904']);
   });
 
+  it('keep values apart that differ in letter case, and the notice names them', async () => {
+    serveFour({
+      samples: [
+        { gsm: 'GSM901', characteristics: ['genotype: gg'] },
+        { gsm: 'GSM902', characteristics: ['genotype: Gg'] },
+        { gsm: 'GSM903', characteristics: ['genotype: Gg'] },
+        { gsm: 'GSM904', characteristics: ['genotype: null'] },
+      ],
+      values: { GPL1: [['p1', 1, 2, 6, 9]] },
+    });
+    const { data } = await getExpression({
+      study: 'GSE900',
+      genes: ['TP53'],
+      group_by: ['genotype'],
+    });
+    const [matrix] = data.matrices;
+    expect(matrix?.groups?.map(({ name, sampleCount }) => [name, sampleCount])).toEqual([
+      ['gg', 1],
+      ['Gg', 2],
+      ['null', 1],
+    ]);
+    expect(matrix?.features[0]?.groups?.map(({ mean }) => mean)).toEqual([1, 4, 9]);
+    expect(data.notice).toBe(
+      'Values that differ in letter case are groups of their own: "gg" and "Gg" in genotype. Where they mean the same, list their samples in groups to join them.',
+    );
+  });
+
+  it('hold a word with and without its accent, and where selects the same samples', async () => {
+    serveFour({
+      samples: [
+        { gsm: 'GSM901', characteristics: ['state: naïve'] },
+        { gsm: 'GSM902', characteristics: ['state: naive'] },
+        { gsm: 'GSM903', characteristics: ['state: naïve'] },
+        { gsm: 'GSM904', characteristics: ['state: memory'] },
+      ],
+    });
+    const grouped = await getExpression({
+      study: 'GSE900',
+      features: ['p2'],
+      group_by: ['state'],
+    });
+    const [matrix] = grouped.data.matrices;
+    expect(matrix?.groups?.map(({ name, sampleCount }) => [name, sampleCount])).toEqual([
+      ['memory', 1],
+      ['naïve', 3],
+    ]);
+    // The mean of 10, 20, and 60.
+    expect(matrix?.features[0]?.groups?.[1]).toMatchObject({ n: 3, mean: 30 });
+    expect(grouped.data.notice).toBe(
+      'Values that differ only in accents, spacing, or typographic signs are one group: "naïve" and "naive" in state. Pass groups to keep them apart.',
+    );
+    const narrowed = await getExpression({
+      study: 'GSE900',
+      features: ['p2'],
+      where: [{ attribute: 'STATE', values: ['Naive'] }],
+    });
+    expect(narrowed.data.matrices[0]?.features[0]?.summary).toMatchObject({ n: 3, mean: 30 });
+    // Two spellings are not one value that every selected sample has.
+    expect(narrowed.data.matrices[0]?.commonAttributes).toEqual([]);
+  });
+
   it("can be the caller's own lists, with a notice for one that loses its samples", async () => {
     serveFour();
     const { data } = await getExpression({
@@ -622,6 +786,87 @@ describe('groups', () => {
         key,
       ).toEqual(['12-24', '25-40']);
     }
+  });
+});
+
+describe('the attributes to return', () => {
+  const sampled: SampleSpec[] = four.map((sample, n) => ({
+    ...sample,
+    characteristics: [...(sample.characteristics ?? []), 'organ: liver', `donor: d${n + 1}`],
+  }));
+
+  it('are those named, in that order, in the samples and in what they share', async () => {
+    serveFour({ samples: sampled });
+    const { data, text } = await getExpression({
+      study: 'GSE900',
+      features: ['p2'],
+      attributes: ['donor', ' Organ', 'SEX', 'donor'],
+    });
+    const [matrix] = data.matrices;
+    expect(matrix?.commonAttributes).toEqual([{ key: 'organ', value: 'liver' }]);
+    expect(matrix?.samples?.map(({ attributes }) => attributes.map(({ value }) => value))).toEqual([
+      ['d1', 'F'],
+      ['d2', 'F'],
+      ['d3', 'M'],
+      ['d4'],
+    ]);
+    expect(text).toContain('| Sample | Title | `donor` | `sex` | p2 (TP53) |');
+    expect(text).not.toContain('treatment');
+    expect(matrix?.features[0]?.summary.n).toBe(4);
+  });
+
+  it('leave a sample that has none of them with an empty list', async () => {
+    serveFour();
+    const { data, text } = await getExpression({
+      study: 'GSE900',
+      features: ['p2'],
+      attributes: ['sex'],
+    });
+    expect(data.matrices[0]?.samples?.at(-1)).toMatchObject({ gsm: 'GSM904', attributes: [] });
+    expect(data.matrices[0]?.commonAttributes).toEqual([]);
+    // Of the attributes left out, nothing is said.
+    expect(text).toContain('- Same in every selected sample: none of the attributes returned');
+  });
+
+  it('do not limit where, group_by, or what defines a group', async () => {
+    serveFour({ samples: sampled });
+    const { data } = await getExpression({
+      study: 'GSE900',
+      features: ['p2'],
+      attributes: ['donor'],
+      where: [{ attribute: 'organ', values: ['liver'] }],
+      group_by: ['treatment'],
+      include_values: true,
+    });
+    const [matrix] = data.matrices;
+    expect(matrix?.groups?.map(({ by }) => by)).toEqual([
+      [{ key: 'treatment', value: 'drug' }],
+      [{ key: 'treatment', value: 'none' }],
+      [{ key: 'treatment', value: 'vehicle' }],
+    ]);
+    expect(matrix?.samples?.map(({ attributes }) => attributes)).toEqual(
+      ['d1', 'd2', 'd3', 'd4'].map((value) => [{ key: 'donor', value }]),
+    );
+  });
+
+  it('cannot be unknown, alone or among known ones', async () => {
+    for (const attributes of [['dose'], ['sex', 'dose']]) {
+      serveFour();
+      const answer = await getExpression({ study: 'GSE900', genes: ['TP53'], attributes });
+      const hint = 'Use an attribute key from the message.';
+      expectFailure(answer, JsonRpcErrorCode.ValidationError, 'unknown_attribute', hint);
+      expect(answer.failure?.message).toBe(
+        'These samples have no attribute "dose". Their attributes are "treatment", "sex".',
+      );
+    }
+  });
+
+  it('are every one when none is named, or only blanks are', async () => {
+    serveFour();
+    const plain = await getExpression({ study: 'GSE900', features: ['p2'] });
+    const blank = await getExpression({ study: 'GSE900', features: ['p2'], attributes: ['', ' '] });
+    expect(blank).toMatchObject({ data: plain.data, text: plain.text });
+    expect(plain.data.matrices[0]?.samples?.[0]?.attributes).toHaveLength(2);
   });
 });
 
@@ -1127,6 +1372,118 @@ describe("NCBI's counts", () => {
   });
 });
 
+describe('a study that lists no samples', () => {
+  const NONE = 'GSE900 lists no samples of its own.';
+  const NO_TABLE =
+    'This study has no matrix with values. It has no table that ncbigeo_read_file can read either. ncbigeo_list_files lists every file it has.';
+
+  function serveNone(relations: string[] = []): void {
+    const recordLines = relations.map((relation) => `!Series_relation = ${relation}`);
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], recordLines });
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900')]));
+  }
+
+  it('says so, and points to its tables and to the data it reanalyzes', async () => {
+    serveNone(['Reanalysis of: GSE307589']);
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_values.txt.gz', size: '4096' }]);
+    const { data, text } = await getExpression({ study: 'GSE900', genes: ['ACTB'] });
+    expect(data).toEqual({
+      study: 'GSE900',
+      available: false,
+      valuesAvailable: [],
+      guidance: `${NONE} It reanalyzes the data of GSE307589, which ncbigeo_get_samples reads. This study has no matrix with values. Read the submitter's tables in candidateFiles with ncbigeo_read_file.`,
+      candidateFiles: [
+        {
+          name: 'GSE900_values.txt.gz',
+          sizeBytes: 4096,
+          url: 'https://ftp.ncbi.nlm.nih.gov/geo/series/GSEnnn/GSE900/suppl/GSE900_values.txt.gz',
+        },
+      ],
+      matrices: [],
+      unresolved: [],
+      gaps: [],
+      dataNotice: data.dataNotice,
+    });
+    expect(text).toContain(NONE);
+    expect(ncbi.requests('viewer').map(({ params }) => params.targ)).toEqual(['self']);
+  });
+
+  it.each<[string, Omit<Input, 'study'>]>([
+    ['genes', { genes: ['ACTB'] }],
+    ['features', { features: ['p1'] }],
+    ['where', { genes: ['ACTB'], where: [{ attribute: 'sex', values: ['F'] }] }],
+    ['group_by', { genes: ['ACTB'], group_by: ['treatment'] }],
+    ['groups', { genes: ['ACTB'], groups: [{ name: 'a', samples: ['GSM901'] }] }],
+    ['samples', { genes: ['ACTB'], samples: ['GSM901'] }],
+    ['platform', { genes: ['ACTB'], platform: 'GPL1' }],
+    ['attributes', { genes: ['ACTB'], attributes: ['sex'] }],
+    ['a kind of value', { genes: ['ACTB'], values: 'tpm' }],
+    [
+      'all of them',
+      {
+        genes: ['ACTB'],
+        features: ['p1'],
+        where: [{ attribute: 'sex', values: [] }],
+        group_by: ['treatment', 'sex'],
+        samples: ['GSM901'],
+        platform: 'GPL1',
+        values: 'submitter',
+        offset: 5,
+      },
+    ],
+  ])('says the same with %s', async (_, input) => {
+    serveNone();
+    const { data } = await getExpression({ study: 'GSE900', ...input });
+    expect(data).toMatchObject({
+      available: false,
+      guidance: `${NONE} ${NO_TABLE}`,
+      matrices: [],
+      unresolved: [],
+      gaps: [],
+    });
+    expect(data).not.toHaveProperty('candidateFiles');
+    expect(data.notice).toBeUndefined();
+  });
+
+  it('still refuses a call that would fail for any study', async () => {
+    serveNone();
+    const both = { group_by: ['sex'], groups: [{ name: 'a', samples: ['GSM901'] }] };
+    const answer = await getExpression({ study: 'GSE900', genes: ['ACTB'], ...both });
+    expect(answer.failure?.data.reason).toBe('invalid_groups');
+  });
+
+  it('is not what a study is whose samples the viewer does not send', async () => {
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], listed: ['GSM901'] });
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900')]));
+    const answer = await getExpression({ study: 'GSE900', genes: ['ACTB'] });
+    expectFailure(answer, JsonRpcErrorCode.ServiceUnavailable, 'upstream_unavailable', RETRY);
+  });
+
+  describe('with SQL tables', () => {
+    useCanvas();
+
+    it('has nothing to stage, and names no table', async () => {
+      serveNone();
+      const { data, text } = await getExpression({ study: 'GSE900', stage: true });
+      expect(data).toMatchObject({ available: false, guidance: `${NONE} ${NO_TABLE}` });
+      expect(data).not.toHaveProperty('staged');
+      expect(data.notice).toBe('Nothing was staged.');
+      expect(text).not.toContain('gse900_samples');
+    });
+
+    it.each<[string, Omit<Input, 'study'>, Partial<ArrayStudySpec>]>([
+      ['a matrix', {}, { values: {} }],
+      ['the kind of value asked for', { values: 'tpm' }, {}],
+      ['a sample that passes', { where: [{ attribute: 'sex', values: ['X'] }] }, {}],
+    ])('says that nothing was staged of a study without %s too', async (_, input, study) => {
+      serveFour(study);
+      const { data } = await getExpression({ study: 'GSE900', stage: true, ...input });
+      expect(data).not.toHaveProperty('staged');
+      expect(data.notice).toMatch(/(?:^| )Nothing was staged\.$/);
+    });
+  });
+});
+
 describe('a study without the values asked for', () => {
   it('names the kinds it has', async () => {
     serveFour();
@@ -1273,6 +1630,117 @@ describe('pages', () => {
     ]);
   });
 
+  describe('of a study whose count files leave out most of its samples', () => {
+    const samples = Array.from({ length: 7 }, (_, n) => ({
+      gsm: `GSM${961 + n}`,
+      platform: 'GPL9',
+      characteristics: [`dose: ${n % 2}`],
+    }));
+    /** GSM963 and GSM966 have counts, and the file has them the other way round. */
+    const serveFew = () => {
+      serveSequenced({}, { samples });
+      serveCounts(ncbi, 'GSE905', ['GSM966', 'GSM963'], {
+        norm_counts_TPM: [
+          ['2064', 1, 2],
+          ['7157', 6, 3],
+        ],
+        raw_counts: [['7157', 60, 30]],
+      });
+    };
+    const withoutValues = ['GSM961', 'GSM962', 'GSM964', 'GSM965', 'GSM967'];
+
+    it('start with the samples that have a value, and walk each sample once', async () => {
+      serveFew();
+      const seen: [string | undefined, number | null | undefined, number | undefined][] = [];
+      let sampleOffset: number | undefined = 0;
+      while (sampleOffset !== undefined) {
+        const { data, text }: Awaited<ReturnType<typeof getExpression>> = await getExpression({
+          study: 'GSE905',
+          genes: ['TP53'],
+          sample_limit: 3,
+          sample_offset: sampleOffset,
+        });
+        const [matrix] = data.matrices;
+        expect(matrix?.samplesWithoutValues).toEqual(withoutValues);
+        expect(matrix).toMatchObject({ samplesSelected: 7, features: [{ summary: { n: 2 } }] });
+        const values = matrix?.features[0]?.values ?? [];
+        seen.push(
+          ...(matrix?.samples ?? []).map(({ gsm, columnTotal }, place): (typeof seen)[number] => [
+            gsm,
+            values[place],
+            columnTotal,
+          ]),
+        );
+        if (sampleOffset === 0) {
+          expect(text.indexOf('| GSM963 |')).toBeLessThan(text.indexOf('| GSM966 |'));
+          expect(text.indexOf('| GSM966 |')).toBeLessThan(text.indexOf('| GSM961 |'));
+        }
+        sampleOffset = data.nextSampleOffset;
+      }
+      expect(seen).toEqual([
+        ['GSM963', 3, 30],
+        ['GSM966', 6, 60],
+        ...withoutValues.map((gsm) => [gsm, null, undefined]),
+      ]);
+    });
+
+    it('keep that order in groups, a selection, and a page of other rows', async () => {
+      serveFew();
+      const grouped = await getExpression({
+        study: 'GSE905',
+        genes: ['TP53'],
+        group_by: ['dose'],
+        include_values: true,
+      });
+      expect(samplesOf(grouped.data)).toEqual(['GSM963', 'GSM966', ...withoutValues]);
+      const groups = grouped.data.matrices[0]?.samples?.map(({ group }) => group);
+      expect(groups?.join(' ')).toBe('g1 g2 g1 g2 g2 g1 g1');
+      // The order is that of the study, not the one the caller gives.
+      const chosen = await getExpression({
+        study: 'GSE905',
+        genes: ['TP53'],
+        samples: ['GSM967', 'GSM966', 'GSM961'],
+      });
+      expect(samplesOf(chosen.data)).toEqual(['GSM966', 'GSM961', 'GSM967']);
+      const filtered = await getExpression({
+        study: 'GSE905',
+        genes: ['TP53'],
+        where: [{ attribute: 'dose', values: ['0'] }],
+      });
+      expect(samplesOf(filtered.data)).toEqual(['GSM963', 'GSM961', 'GSM965', 'GSM967']);
+      const otherRow = await getExpression({ study: 'GSE905', features: ['2064'], limit: 1 });
+      expect(samplesOf(otherRow.data)).toEqual(['GSM963', 'GSM966', ...withoutValues]);
+    });
+  });
+
+  it('put a sample last only in the matrix that has nothing for it', async () => {
+    serveTwoPlatforms();
+    const text = matrixWithValues('GSE900', four.slice(0, 2), [
+      ['h1', null, 3],
+      ['h2', null, 4],
+    ]);
+    ncbi.file(matrixPath('GSE900', 'GPL1'), gz(text));
+    const mouseText = matrixWithValues('GSE900', four.slice(2), [
+      // GSM903 has no value in the row shown, and one in the file.
+      ['m1', null, 60],
+      ['m2', 7, 8],
+    ]);
+    ncbi.file(matrixPath('GSE900', 'GPL2'), gz(mouseText));
+    const { data } = await getExpression({ study: 'GSE900', features: ['h1', 'm1'] });
+    expect(data.matrices.map(({ samples = [] }) => samples.map(({ gsm }) => gsm))).toEqual([
+      ['GSM902', 'GSM901'],
+      ['GSM903', 'GSM904'],
+    ]);
+    expect(valuesOf(data)).toEqual([
+      [3, null],
+      [null, 60],
+    ]);
+    expect(data.matrices.map(({ samplesWithoutValues }) => samplesWithoutValues)).toEqual([
+      ['GSM901'],
+      [],
+    ]);
+  });
+
   it('past the end are empty, and still say how many there are', async () => {
     serveFour();
     const { data } = await getExpression({ study: 'GSE900', genes: ['TP53'], offset: 2 });
@@ -1398,6 +1866,20 @@ describe('stage', () => {
         { t: 'none', mean: null },
         { t: 'vehicle', mean: 2 },
       ]);
+    });
+
+    it('loads every attribute of the samples, also when the answer returns one', async () => {
+      serveFour();
+      const { data } = await getExpression({
+        study: 'GSE900',
+        features: ['p2'],
+        attributes: ['sex'],
+        stage: true,
+      });
+      expect(data.matrices[0]?.samples?.[0]?.attributes).toEqual([{ key: 'sex', value: 'F' }]);
+      const target = { canvasId: data.staged?.canvasId ?? '' };
+      const sql = 'SELECT ch1_treatment, ch1_sex FROM gse900_samples ORDER BY gsm LIMIT 1';
+      expect(await canvas.rows(target, sql)).toEqual([{ ch1_treatment: 'drug', ch1_sex: 'F' }]);
     });
 
     it('puts a narrowed load beside the full one, under a name of its own', async () => {
@@ -1544,7 +2026,8 @@ describe('stage', () => {
 
   it('is refused at once on a deployment without SQL tables', async () => {
     const answer = await getExpression({ study: 'GSE900', genes: ['TP53'], stage: true });
-    const hint = 'Call again without stage and page the results instead.';
+    // Without rows named, the next call would fail with `nothing_requested`, whose recovery offers stage.
+    const hint = 'Call again without stage, and name the rows to read in genes or features.';
     expectFailure(answer, JsonRpcErrorCode.ServiceUnavailable, 'canvas_unavailable', hint);
     expect(ncbi.requests()).toHaveLength(0);
   });

@@ -9,7 +9,8 @@ import { STATIC_HOST, STATIC_URL, VIEWER_HOST } from '@/services/ncbi/hosts.js';
 import { fileType } from '@/services/ncbi/static-listing.js';
 import type { Accession, RemoteFile } from '@/services/ncbi/types.js';
 
-const SERIES_MATRIX = /_series_matrix\.txt(?:\.gz)?$/i;
+/** GEO numbers the files of a matrix it has split: `GSE9-GPL2_series_matrix-1.txt.gz`. */
+const SERIES_MATRIX = /_series_matrix(?:-\d+)?\.txt(?:\.gz)?$/i;
 const NCBI_COUNTS = /_(?:raw|norm)_counts_.*_NCBI\.tsv(?:\.gz)?$/i;
 
 /** Whether the file is a Series Matrix or one of NCBI's count files, which `ncbigeo_get_expression` reads. */

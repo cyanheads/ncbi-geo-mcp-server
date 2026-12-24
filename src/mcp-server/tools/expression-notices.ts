@@ -3,12 +3,14 @@
  * @module mcp-server/tools/expression-notices
  */
 
+import { isMicroRna } from '@/services/genes/microrna-names.js';
 import type { MatrixRef, Sample } from '@/services/ncbi/types.js';
 import type { MatrixAnswer } from './expression-matrix.js';
 import type { MatrixOutput } from './expression-output.js';
 import { addGreekNameNotice } from './greek-names.js';
 import type { Notices } from './notices.js';
-import type { SampleGroup } from './sample-groups.js';
+import type { SampleGroup, Spellings } from './sample-groups.js';
+import { addStemLoopNotices } from './stem-loops.js';
 
 function nameOf({ platform }: MatrixOutput): string {
   return platform ? `the matrix of ${platform}` : "NCBI's count matrix";
@@ -36,6 +38,27 @@ export function addSampleNotices(
   }
 }
 
+/** Names the attribute values that one group holds in several spellings, and those that letter case keeps apart. */
+export function addSpellingNotices(
+  { spellings, casings }: { spellings: readonly Spellings[]; casings: readonly Spellings[] },
+  notices: Notices,
+): void {
+  const listed = (alike: readonly Spellings[]) =>
+    alike
+      .map(({ key, values }) => `${values.map((value) => `"${value}"`).join(' and ')} in ${key}`)
+      .join('; ');
+  if (spellings.length > 0) {
+    notices.add(
+      `Values that differ only in accents, spacing, or typographic signs are one group: ${listed(spellings)}. Pass groups to keep them apart.`,
+    );
+  }
+  if (casings.length > 0) {
+    notices.add(
+      `Values that differ in letter case are groups of their own: ${listed(casings)}. Where they mean the same, list their samples in groups to join them.`,
+    );
+  }
+}
+
 /** What to know about the rows and the scale of the matrices, leaving out those that could not be read. */
 export function addMatrixNotices(
   answers: readonly MatrixAnswer[],
@@ -55,11 +78,21 @@ export function addMatrixNotices(
       const name = nameOf(matrix).replace(/^the/, 'The');
       notices.add(`${name} has no row for ${inputs}, which is not zero expression.`);
     }
+    const microRnas = missing.filter(({ input }) => isMicroRna(input));
+    if (matrix.source === 'ncbi_counts' && microRnas.length > 0) {
+      notices.add(
+        "NCBI's counts are of genes and have no mature microRNA. For the stem-loop pass its gene, such as MIR21 for hsa-miR-21-5p.",
+      );
+    }
     if (isStaged && matrix.totalFeatures !== undefined && rows.length === 0) {
       notices.add(`No row was found in ${nameOf(matrix)}, so none was staged from it.`);
     }
   }
 
+  addStemLoopNotices(
+    read.flatMap(({ stemLoops }) => stemLoops),
+    notices,
+  );
   addGreekNameNotice(
     read.flatMap(({ unresolved }) =>
       unresolved.filter(({ reason }) => reason === 'unknown_gene').map(({ input }) => input),

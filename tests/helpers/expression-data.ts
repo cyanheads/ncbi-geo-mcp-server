@@ -202,6 +202,13 @@ export const ERBB2: GeneSpec = {
   ensembl: ['ENSG00000141736'],
   description: 'erb-b2 receptor tyrosine kinase 2',
 };
+/** The gene of the microRNA `hsa-miR-21`, whose stem-loop's name is among its aliases. */
+export const MIR21: GeneSpec = {
+  id: '406991',
+  symbol: 'MIR21',
+  synonyms: ['MIRN21', 'hsa-mir-21', 'miR-21', 'miRNA21'],
+  description: 'microRNA 21',
+};
 
 /** A gene as NCBI's gene service reports it. `query` is there in answers to Gene IDs. */
 export function geneReport(gene: GeneSpec, query?: string[]) {

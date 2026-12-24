@@ -197,7 +197,7 @@ export interface NcbiRouter {
   directory(path: string, entries: readonly DirectoryEntry[]): void;
   /** An E-utility, for requests that carry at least `params`. A function gets the request's own parameters. */
   eutils(
-    util: 'esearch' | 'esummary' | 'elink',
+    util: 'esearch' | 'esummary' | 'elink' | 'efetch',
     params: Record<string, string>,
     json: object | ((params: Record<string, string>) => object) | readonly Reply[],
   ): void;

@@ -77,12 +77,18 @@ const columnField = z
     role: z
       .enum(['identifier', 'sample', 'statistic', 'number', 'text'])
       .describe(
-        'identifier: names the row; genes searches it. sample: belongs to a sample, named in sampleMatch. statistic: a test result such as a fold change. number, text: the rest.',
+        'identifier: names the row; genes searches it, and for a microRNA every text column. sample: belongs to a sample, named in sampleMatch. statistic: a test result such as a fold change. number, text: the rest.',
       ),
     idType: z
       .enum(['gene_id', 'symbol', 'ensembl', 'other'])
       .optional()
       .describe('Kind of identifier. other: a kind this server cannot map to genes.'),
+    examples: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Identifier columns only: the first few different identifiers in the file, as written and whatever is selected. Any of them works in contains.',
+      ),
     sum: z
       .number()
       .optional()
@@ -150,7 +156,7 @@ const geneMatchField = z
     status: z
       .enum(['matched', 'no_row', 'not_searchable', 'ambiguous', 'unknown_gene'])
       .describe(
-        'no_row: no row for the gene, which is not zero expression. not_searchable: it could not be looked for, mostly because the file uses identifiers this server cannot map: use contains. ambiguous: an alias of several genes, listed in candidates. unknown_gene: NCBI has no such gene, and no row has this name.',
+        'no_row: no row for the gene or microRNA, which is not zero expression. not_searchable: it could not be looked for, mostly because the file uses identifiers this server cannot map: use contains with one written like the examples in columns. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. unknown_gene: NCBI has no such gene, and no row has this name.',
       ),
     rows: z.number().int().describe('Rows that name the gene, before contains.'),
     column: z.string().optional().describe('The column that names it.'),
@@ -171,6 +177,12 @@ const geneMatchField = z
       )
       .optional()
       .describe('Genes the input could mean.'),
+    nearNames: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'MicroRNAs the file names that can be the input, such as the same one with or without its strand. Pass the one you mean in genes.',
+      ),
   })
   .describe('One gene asked for.');
 
@@ -210,7 +222,9 @@ export const fileTableOutput = z.object({
   ...pageFields,
   sampleMatch: sampleMatchField
     .optional()
-    .describe('Which column belongs to which sample. Absent for files of one sample each.'),
+    .describe(
+      'Which column belongs to which sample. Absent for files of one sample each, and for a study that lists no samples.',
+    ),
   geneMatches: z.array(geneMatchField).describe('One entry for each of genes.'),
   dataProcessing: dataProcessingField,
   identifierWarnings: z

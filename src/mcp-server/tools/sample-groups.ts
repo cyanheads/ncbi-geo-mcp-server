@@ -4,8 +4,10 @@
  */
 
 import { z } from '@cyanheads/mcp-ts-core';
+import { tally } from '@/services/files/tally.js';
 import { findAttribute } from '@/services/geo/attributes.js';
 import { requireAccession } from '@/services/ncbi/accession.js';
+import { looseCasedText, looseText } from '@/services/ncbi/plain-text.js';
 import type { Sample, SampleSheet } from '@/services/ncbi/types.js';
 import { clean } from './inputs.js';
 
@@ -75,20 +77,52 @@ function orderOf(values: readonly string[]): (a: string, b: string) => number {
   return NATURAL.compare;
 }
 
+/** Values of one attribute that are alike. */
+export interface Spellings {
+  key: string;
+  values: string[];
+}
+
+/** The spellings of each value of an attribute, by {@link looseCasedText}, the most common first. */
+function spellingsOf(key: string, samples: readonly Sample[]): Map<string, Spellings> {
+  const counts = tally(samples.flatMap(({ attributes }) => attributes[key] ?? []));
+  const alike = Map.groupBy(counts, ([value]) => looseCasedText(value));
+  return new Map(
+    [...alike].map(([form, spellings]) => {
+      const values = spellings.sort(([, a], [, b]) => b - a).map(([value]) => value);
+      return [form, { key, values }];
+    }),
+  );
+}
+
+/** The values of an attribute that a `where` cannot tell apart, since it ignores letter case. */
+function casingsOf(key: string, spellings: ReadonlyMap<string, Spellings>): Spellings[] {
+  const names = [...spellings.values()].flatMap(({ values }) => values.slice(0, 1));
+  const alike = [...Map.groupBy(names, looseText).values()];
+  return alike.filter((values) => values.length > 1).map((values) => ({ key, values }));
+}
+
 /**
  * One group for each combination of values the samples have, ordered by the values of the first key, then the
- * next. A sample without one of the attributes is in no group. Throws `unknown_attribute` and
- * `ambiguous_attribute`.
+ * next. The spellings of a value count as one, named by the most common; `spellings` holds the values with more than
+ * one. Values that differ in letter case are groups of their own, in `casings`: they can be a slip, `Kidney` and
+ * `kidney`, or two genotypes, `Gg` and `gg`. A sample without one of the attributes is in no group. Throws
+ * `unknown_attribute` and `ambiguous_attribute`.
  */
 export function groupByAttributes(
   { attributes }: SampleSheet,
   samples: readonly Sample[],
   asked: readonly string[],
-): SampleGroup[] {
+): { groups: SampleGroup[]; spellings: Spellings[]; casings: Spellings[] } {
   const keys = [...new Set(asked.map((name) => findAttribute(attributes, name).key))];
+  const spellings = keys.map((key) => spellingsOf(key, samples));
   const groups = new Map<string, { gsms: Set<string>; values: string[] }>();
   for (const sample of samples) {
-    const values = keys.flatMap((key) => sample.attributes[key] ?? []);
+    const values = keys.flatMap((key, place) => {
+      const value = sample.attributes[key];
+      const known = value === undefined ? undefined : spellings[place]?.get(looseCasedText(value));
+      return known?.values.slice(0, 1) ?? [];
+    });
     if (values.length < keys.length) continue;
     const combination = JSON.stringify(values);
     const group = groups.get(combination) ?? { gsms: new Set(), values };
@@ -101,17 +135,23 @@ export function groupByAttributes(
   const ordered = found.toSorted((a, b) => {
     for (const [place, order] of orders.entries()) {
       const [one = '', other = ''] = [a.values[place], b.values[place]];
-      // Values that rank the same can still differ, in case for one.
+      // Values that rank the same can still differ, as `1` and `1.0` do.
       const difference = order(one, other) || (one < other ? -1 : Number(one > other));
       if (difference !== 0) return difference;
     }
     return 0;
   });
-  return withIds(
-    ordered.map(({ gsms, values }) => ({
-      name: values.join(' / '),
-      by: keys.map((key, place) => ({ key, value: values[place] ?? '' })),
-      gsms,
-    })),
-  );
+  return {
+    groups: withIds(
+      ordered.map(({ gsms, values }) => ({
+        name: values.join(' / '),
+        by: keys.map((key, place) => ({ key, value: values[place] ?? '' })),
+        gsms,
+      })),
+    ),
+    spellings: spellings.flatMap((byForm) =>
+      [...byForm.values()].filter(({ values }) => values.length > 1),
+    ),
+    casings: spellings.flatMap((byForm, place) => casingsOf(keys[place] ?? '', byForm)),
+  };
 }

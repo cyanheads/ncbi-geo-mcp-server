@@ -209,6 +209,17 @@ describe('optionalPart', () => {
     const read = optionalPart('viewer', gaps, testContext(), stalls, { maxMs: 20_000 });
     await clock.advance(20_000);
     expect(await read).toBeUndefined();
+    expect(gaps[0]?.reason).toContain('longer than the time this call keeps for it');
+  });
+
+  it('says that the call ran out of time where that, and not the limit of the part, ended it', async () => {
+    const gaps: Gap[] = [];
+    const ctx = testContext();
+    await clock.advance(40_000);
+    const read = optionalPart('viewer', gaps, ctx, stalls, { maxMs: 20_000 });
+    await clock.advance(5000);
+    await read;
+    expect(gaps[0]?.reason).toContain('The call ran out of time.');
   });
 
   it('never gives a part more time than the call has', async () => {

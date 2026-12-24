@@ -367,10 +367,21 @@ describe('filters', () => {
       '12–24H',
       `s${String.fromCodePoint(0xa0)}12`,
       ' 12-24h ',
+      'sjogren',
+      'Sjøgren’s'.replaceAll('ø', 'ô'),
     ]) {
       const { data } = await listFiles({ study: 'GSE900', name_contains });
       expect(namesOf(data), name_contains).toEqual(["GSE900_Sjögren's 12-24h.csv"]);
     }
+  });
+
+  it('name_contains finds no file by an invisible character alone', async () => {
+    serveMixed();
+    const { data } = await listFiles({
+      study: 'GSE900',
+      name_contains: String.fromCodePoint(0x200b),
+    });
+    expect(data).toMatchObject({ files: [], total: 0 });
   });
 
   it('that leave nothing name the types there are at that level', async () => {

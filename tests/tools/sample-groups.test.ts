@@ -10,7 +10,7 @@ import {
   problemInGroups,
   readGroups,
 } from '@/mcp-server/tools/sample-groups.js';
-import { keyAttributes } from '@/services/geo/attributes.js';
+import { keyAttributes, selectSamples } from '@/services/geo/attributes.js';
 import { sampleRecord, softRecords } from '@/services/geo/soft-parser.js';
 import { VIEWER_HOST } from '@/services/ncbi/hosts.js';
 import type { SampleSheet } from '@/services/ncbi/types.js';
@@ -38,7 +38,7 @@ const withCells = (...cells: string[][]) =>
 
 describe('groupByAttributes', () => {
   const groupsOf = (sheet: SampleSheet, ...keys: string[]) =>
-    groupByAttributes(sheet, sheet.samples, keys).map(({ id, name, gsms }) => [
+    groupByAttributes(sheet, sheet.samples, keys).groups.map(({ id, name, gsms }) => [
       id,
       name,
       [...gsms],
@@ -55,9 +55,92 @@ describe('groupByAttributes', () => {
       ['g1', 'drug / F', ['GSM1', 'GSM4']],
       ['g2', 'none / F', ['GSM2']],
     ]);
-    expect(groupByAttributes(sheet, sheet.samples, ['Treatment'])[0]?.by).toEqual([
+    expect(groupByAttributes(sheet, sheet.samples, ['Treatment']).groups[0]?.by).toEqual([
       { key: 'treatment', value: 'drug' },
     ]);
+  });
+
+  it('counts the spellings of a value as one, by the most common of them', async () => {
+    const sheet = await withCells(
+      ['tissue: lymph  node', 'sex: Male'],
+      ['tissue: lymph node', 'sex: Male'],
+      ['tissue: lymph node', 'sex: female'],
+      ['tissue: kidney', 'sex: Male'],
+      ['tissue: kidney', 'sex: Male '],
+    );
+    const { groups, spellings } = groupByAttributes(sheet, sheet.samples, ['tissue', 'sex']);
+    expect(groups.map(({ by, gsms }) => [by?.map(({ value }) => value), [...gsms]])).toEqual([
+      [
+        ['kidney', 'Male'],
+        ['GSM4', 'GSM5'],
+      ],
+      [['lymph node', 'female'], ['GSM3']],
+      [
+        ['lymph node', 'Male'],
+        ['GSM1', 'GSM2'],
+      ],
+    ]);
+    expect(spellings).toEqual([
+      { key: 'tissue', values: ['lymph node', 'lymph  node'] },
+      { key: 'sex', values: ['Male', 'Male '] },
+    ]);
+  });
+
+  it('keeps values apart that differ in letter case, and names them', async () => {
+    // GSE291534 has these three genotypes. The sources of GSE1009 are `Kidney` once and `kidney` five times.
+    const sheet = await withCells(
+      ['genotype: Gg', 'source: kidney'],
+      ['genotype: GG', 'source: Kidney'],
+      ['genotype: gg', 'source: kidney'],
+      ['genotype: Gg', 'source: liver'],
+      ['genotype: Gg ', 'source: kidney'],
+    );
+    const one = groupByAttributes(sheet, sheet.samples, ['genotype']);
+    expect(Object.fromEntries(one.groups.map(({ name, gsms }) => [name, [...gsms]]))).toEqual({
+      GG: ['GSM2'],
+      Gg: ['GSM1', 'GSM4', 'GSM5'],
+      gg: ['GSM3'],
+    });
+    expect(one.spellings).toEqual([{ key: 'genotype', values: ['Gg', 'Gg '] }]);
+    expect(one.casings).toEqual([{ key: 'genotype', values: ['Gg', 'GG', 'gg'] }]);
+
+    const crossed = groupByAttributes(sheet, sheet.samples, ['genotype', 'source']);
+    expect(crossed.groups).toHaveLength(4);
+    expect(crossed.casings).toEqual([
+      { key: 'genotype', values: ['Gg', 'GG', 'gg'] },
+      { key: 'source', values: ['kidney', 'Kidney'] },
+    ]);
+  });
+
+  it('holds the samples that where selects with the name of the group', async () => {
+    const sheet = await withCells(['dose: 5 µM'], ['dose: 5 μM'], ['dose: 50 µM']);
+    const { groups } = groupByAttributes(sheet, sheet.samples, ['dose']);
+    for (const { by = [], gsms } of groups) {
+      const where = by.map(({ key, value }) => ({ attribute: key, values: [value] }));
+      expect(selectSamples(sheet, { where }).map(({ gsm }) => gsm)).toEqual([...gsms]);
+    }
+    expect(groups).toHaveLength(2);
+  });
+
+  it('joins values that differ only by an accent, and keeps signs and letters apart', async () => {
+    const sheet = await withCells(
+      ['state: naïve', 'cell: MØ', 'rule: ≠ 5'],
+      ['state: naive', 'cell: Mo', 'rule: = 5'],
+      ['state: naïve', 'cell: mø', 'rule: = 5'],
+    );
+    const { groups, spellings } = groupByAttributes(sheet, sheet.samples, ['state']);
+    expect(groups.map(({ name, gsms }) => [name, [...gsms]])).toEqual([
+      ['naïve', ['GSM1', 'GSM2', 'GSM3']],
+    ]);
+    expect(spellings).toEqual([{ key: 'state', values: ['naïve', 'naive'] }]);
+    expect(groupsOf(sheet, 'cell')).toHaveLength(3);
+    expect(groupsOf(sheet, 'rule')).toHaveLength(2);
+  });
+
+  it('names no spelling when each value has one', async () => {
+    const sheet = await withCells(['sex: F'], ['sex: M'], ['sex: F']);
+    const { spellings, casings } = groupByAttributes(sheet, sheet.samples, ['sex']);
+    expect([spellings, casings]).toEqual([[], []]);
   });
 
   it('orders numbers by size, alone and inside text', async () => {

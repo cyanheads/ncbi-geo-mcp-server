@@ -22,6 +22,7 @@ import {
 import { cell, DATA_NOTICE, dataNoticeField, quoted } from '@/mcp-server/tools/submitter-text.js';
 import { buildStudyQuery, queryAsRead, readMisses } from '@/services/entrez/query-builder.js';
 import { resolveStudyTypes } from '@/services/entrez/study-types.js';
+import type { EntrezSummary } from '@/services/ncbi/types.js';
 import { type EntrezService, getServices } from '@/services/services.js';
 
 const ORDER = 'newest release first' as const;
@@ -59,25 +60,39 @@ type FoundStudy = z.infer<typeof foundStudy>;
 
 const publicationField = z
   .object({
-    pmid: z.string().optional().describe('PubMed ID. Absent when PubMed lacks the DOI.'),
+    pmid: z
+      .string()
+      .optional()
+      .describe('PubMed ID. Absent when PubMed has no record of the PMCID or DOI given.'),
+    pmcid: z
+      .string()
+      .optional()
+      .describe('The PMCID, when that was given, without a version: PMC1929138.'),
     doi: z.string().optional().describe('The DOI, when that was given.'),
     studyCount: z
       .number()
       .int()
       .optional()
       .describe(
-        'Studies GEO links to the paper, before the other filters. Absent when PubMed lacks the DOI, since the links cannot be read.',
+        'Studies GEO links to the paper, before the other filters. Absent without a pmid, since the links cannot be read.',
       ),
   })
   .describe('The paper that publication named.');
 
 function toPublication({
-  pmid,
-  doi,
   accessions,
+  ...ids
 }: Awaited<ReturnType<EntrezService['studiesForPaper']>>): z.infer<typeof publicationField> {
-  return { ...(pmid && { pmid, studyCount: accessions.length }), ...(doi && { doi }) };
+  return { ...ids, ...(ids.pmid && { studyCount: accessions.length }) };
 }
+
+/**
+ * Whether a study is a SuperSeries that has samples. GEO puts this sentence before the submitter's summary of a
+ * SuperSeries, and NCBI's search record has no other mark of one. A few list no samples, and neither do their parts:
+ * their record has no sample count.
+ */
+const repeatsSamples = ({ summary = '', sampleCount }: EntrezSummary) =>
+  sampleCount !== undefined && summary.startsWith('This SuperSeries is composed of the ');
 
 export const searchStudiesTool = tool('ncbigeo_search_studies', {
   description:
@@ -132,8 +147,9 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
     {
       reason: 'invalid_publication',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'publication is not a PMID, a DOI, or a doi.org URL',
-      recovery: "Pass a PMID such as 34022129 or a DOI, or put the paper's title words in query.",
+      when: 'publication is not the PMID, PMCID, or DOI of one paper, alone or in a URL',
+      recovery:
+        "Pass a PMID such as 34022129, a PMCID such as PMC8126605, or a DOI, or put the paper's title words in query.",
       thrownBy: 'service',
     },
     {
@@ -193,11 +209,14 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
 
   input: z.object({
     ...filterInputs,
+    attributes: filterInputs.attributes.describe(
+      'Sample attributes the study must have; every entry must hold, each for any of its samples. For samples that have them all, use ncbigeo_search_samples. Example: [{"names": ["Sex", "gender"], "values": ["female", "F"]}]',
+    ),
     publication: z
       .string()
       .optional()
       .describe(
-        'Keep only the studies GEO links to one paper: its PMID, DOI, or doi.org URL. Other filters still apply.',
+        'Keep only the studies GEO links to one paper: its PMID, PMCID, or DOI, alone or in a PubMed, PubMed Central, Europe PMC, or doi.org URL. Other filters still apply.',
       ),
     author: z
       .string()
@@ -289,7 +308,7 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       notices.add(
         paper.pmid
           ? 'No GEO study lists this paper. Many submitters never link one: search the title words or an author.'
-          : "PubMed has no record of this DOI, so GEO's links to the paper cannot be read. Search the title words or an author.",
+          : `PubMed has no record of this ${paper.pmcid ? 'PMCID' : 'DOI'}, so GEO's links to the paper cannot be read. Search the title words or an author.`,
       );
       notices.write(ctx);
       return { ...answer, studies: [], total: 0 };
@@ -309,7 +328,17 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       paperStudies: paper?.accessions,
       total,
     });
-    if (paper && total > 1) {
+    const superSeries = [...summaries.values()].filter(repeatsSamples);
+    if (superSeries.length > 0) {
+      const names = superSeries.map(({ accession }) => accession).join(', ');
+      const what =
+        superSeries.length === 1
+          ? 'is a SuperSeries, which repeats'
+          : 'are SuperSeries, each of which repeats';
+      notices.add(
+        `${names} ${what} the samples of its parts. The parts can be results too, so do not count both.`,
+      );
+    } else if (paper && total > 1) {
       notices.add(
         'These studies share a paper. One may be a SuperSeries that repeats the others: check with ncbigeo_get_study before counting samples across them.',
       );
@@ -343,9 +372,12 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
 
   format: (output) => {
     const { studies, publication, studyTypesApplied, dataNotice } = output;
-    const { pmid, doi, studyCount } = publication ?? {};
+    const { pmid, pmcid, doi, studyCount } = publication ?? {};
     const paper = [
-      pmid === undefined ? 'no PMID, since PubMed lacks the DOI' : `PMID ${pmid}`,
+      pmid === undefined
+        ? `no PMID, since PubMed lacks the ${pmcid ? 'PMCID' : 'DOI'}`
+        : `PMID ${pmid}`,
+      ...(pmcid === undefined ? [] : [`PMCID ${pmcid}`]),
       ...(doi === undefined ? [] : [`DOI ${cell(doi)}`]),
       studyCount === undefined
         ? 'linked studies unknown'

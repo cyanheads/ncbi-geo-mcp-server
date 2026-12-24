@@ -226,6 +226,9 @@ describe('studyRecord', () => {
       sampleIds: ['GSM21203', 'GSM21204', 'GSM21205'],
       superSeriesOf: [],
       subSeriesOf: [],
+      reanalysisOf: [],
+      reanalyzedBy: [],
+      otherRelations: [],
       bioproject: 'PRJNA90219',
     });
     expect(summary?.split('\n').slice(1)).toEqual([
@@ -251,6 +254,96 @@ describe('studyRecord', () => {
     );
     expect(record).toMatchObject({ subSeriesOf: ['GSE196218'], sraStudy: 'SRP299835' });
     expect(record).not.toHaveProperty('bioproject');
+  });
+
+  /** The fields that relation lines fill. */
+  const relationsOf = async (...relations: string[]) => {
+    const record = await study(...relations.map((relation) => `!Series_relation = ${relation}`));
+    const { superSeriesOf, subSeriesOf, reanalysisOf, reanalyzedBy, otherRelations } = record;
+    const { bioproject, sraStudy } = record;
+    return {
+      superSeriesOf,
+      subSeriesOf,
+      reanalysisOf,
+      reanalyzedBy,
+      otherRelations,
+      ...(bioproject && { bioproject }),
+      ...(sraStudy && { sraStudy }),
+    };
+  };
+  const NO_RELATIONS = {
+    superSeriesOf: [],
+    subSeriesOf: [],
+    reanalysisOf: [],
+    reanalyzedBy: [],
+    otherRelations: [],
+  };
+
+  it.each<[string, object]>([
+    ['Reanalysis of: GSE307589', { reanalysisOf: ['GSE307589'] }],
+    ['Reanalysis of: GSM1055800', { reanalysisOf: ['GSM1055800'] }],
+    ['Reanalyzed by: GSE348474', { reanalyzedBy: ['GSE348474'] }],
+    ['Reanalyzed by: GSM5255927', { reanalyzedBy: ['GSM5255927'] }],
+    ['SuperSeries of: GSE119083', { superSeriesOf: ['GSE119083'] }],
+    ['SubSeries of: GSE119128', { subSeriesOf: ['GSE119128'] }],
+    [
+      'BioProject: https://www.ncbi.nlm.nih.gov/bioproject/PRJNA362564',
+      { bioproject: 'PRJNA362564' },
+    ],
+    ['SRA: https://www.ncbi.nlm.nih.gov/sra?term=ERP001942', { sraStudy: 'ERP001942' }],
+    // An experiment is not the study's SRA accession.
+    ...[
+      'SRA: https://www.ncbi.nlm.nih.gov/sra?term=SRX212177',
+      'Affiliated with: GSE294402',
+      'Affiliated with: GSM530347',
+      'ArrayExpress: http://www.ebi.ac.uk/arrayexpress/experiments/E-MTAB-1585',
+    ].map((line): [string, object] => [line, { otherRelations: [line] }]),
+  ])('puts the relation %j in one field', async (line, field) => {
+    expect(await relationsOf(line)).toEqual({ ...NO_RELATIONS, ...field });
+  });
+
+  it('reads a relation in any case, with spaces around the accession', async () => {
+    expect(await relationsOf('REANALYSIS OF:gse12  ', 'superseries of:  Gse7')).toEqual({
+      ...NO_RELATIONS,
+      reanalysisOf: ['GSE12'],
+      superSeriesOf: ['GSE7'],
+    });
+  });
+
+  // GEO writes one accession a line. A line that says more would lose it in a list of accessions.
+  it.each([
+    'Reanalysis of: GPL96',
+    'Reanalysis of: GSE12, GSE13',
+    'Reanalysis of: GSE12 (samples 1 to 4)',
+    'Reanalysis of: https://www.ebi.ac.uk/ena/browser/view/PRJEB1',
+    'Reanalyzed by:',
+    'SuperSeries of: GSM12',
+    'SubSeries of: GSE12 and GSE13',
+    'BioProject: withheld',
+  ])('keeps %j whole, since it names no one accession of the kind', async (line) => {
+    expect(await relationsOf(line)).toEqual({ ...NO_RELATIONS, otherRelations: [line] });
+  });
+
+  it('loses no line when a record has several of a kind, and keeps their order', async () => {
+    const sra = (id: string) => `SRA: https://www.ncbi.nlm.nih.gov/sra?term=${id}`;
+    const bioproject = (id: string) => `BioProject: https://www.ncbi.nlm.nih.gov/bioproject/${id}`;
+    const lines = [
+      sra('SRX212172'),
+      'Reanalysis of: GSM2',
+      sra('SRP7'),
+      'Reanalysis of: GSE5',
+      bioproject('PRJNA1'),
+      'Reanalysis of: GSM1',
+      bioproject('PRJNA2'),
+      sra('SRP8'),
+    ];
+    expect(await relationsOf(...lines)).toEqual({
+      ...NO_RELATIONS,
+      reanalysisOf: ['GSM2', 'GSE5', 'GSM1'],
+      bioproject: 'PRJNA1',
+      sraStudy: 'SRP7',
+      otherRelations: [sra('SRX212172'), bioproject('PRJNA2'), sra('SRP8')],
+    });
   });
 
   it('reads every sample from the one line a matrix file has', async () => {

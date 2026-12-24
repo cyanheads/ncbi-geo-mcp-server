@@ -23,6 +23,12 @@ export const MAX_QUEUE_WAIT_MS = 20_000;
 /** Files read at once, per process, under the limits below. */
 export const MAX_LARGE_READS = 2;
 
+/** Longest wait for the SRA runs of a page of samples, which is then answered without the rest of them. */
+export const RUN_TABLES_WAIT_MS = 30_000;
+
+/** Lists of SRA experiments read at once, per process. It leaves searches one of the four slots of their host. */
+export const MAX_RUN_TABLES = 3;
+
 /** Queries of callers run at once, per process. */
 export const MAX_SQL_QUERIES = 2;
 

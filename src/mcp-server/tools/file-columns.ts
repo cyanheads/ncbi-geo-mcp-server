@@ -3,13 +3,15 @@
  * @module mcp-server/tools/file-columns
  */
 
-import { joinNoted } from '@/services/files/column-profile.js';
+import { joinExamples, joinNoted } from '@/services/files/column-profile.js';
 import { type SharedColumn, sharedColumns } from '@/services/files/stack.js';
-import { looseText } from '@/services/ncbi/plain-text.js';
+import { placeOfName } from '@/services/ncbi/plain-text.js';
 import type { OpenTable, TableColumn } from '@/services/ncbi/types.js';
 
 /** A column, over every row of every file it is in. */
 export interface FileColumn extends SharedColumn {
+  /** Of an identifier column, from every file. Absent when it has none. */
+  examples?: string[];
   /** The kind of identifier in an identifier column. Absent where the files disagree. */
   idType?: TableColumn['idType'];
   missing: number;
@@ -29,10 +31,12 @@ export function fileColumns(tables: readonly OpenTable[]): FileColumn[] {
     const own = tables.flatMap(({ columns }) => columns[column.position] ?? []);
     const textCells = joinNoted(own.flatMap((each) => each.textCells ?? []));
     const [idType, ...others] = new Set(own.map((each) => each.idType));
+    const examples = joinExamples(own.map((each) => each.examples ?? []));
     return {
       ...column,
       missing: own.reduce((sum, { missing }) => sum + missing, 0),
       ...(idType && others.length === 0 && { idType }),
+      ...(column.role === 'identifier' && examples.length > 0 && { examples }),
       ...(textCells && { textCells }),
     };
   });
@@ -41,24 +45,18 @@ export function fileColumns(tables: readonly OpenTable[]): FileColumn[] {
 /** Columns this server puts before those of stacked files. */
 export const STACK_COLUMNS: readonly string[] = ['file', 'gsm'];
 
-/** The one column a caller means: by its exact name or, failing that, ignoring case and outer spaces. */
-function findColumn(columns: readonly FileColumn[], asked: string): FileColumn | undefined {
-  const exact = columns.find(({ name }) => name === asked);
-  if (exact) return exact;
-  const alike = columns.filter(({ name }) => looseText(name) === looseText(asked));
-  return alike.length === 1 ? alike[0] : undefined;
-}
-
 /** The columns named in `asked`, in that order, and the names no column has. */
 export function selectColumns(
   columns: readonly FileColumn[],
   asked: readonly string[],
   isStacked: boolean,
 ): { selected: FileColumn[]; unknown: string[] } {
+  const names = columns.map(({ name }) => name);
   const selected = new Set<FileColumn>();
   const unknown: string[] = [];
   for (const name of asked) {
-    const column = findColumn(columns, name);
+    const place = placeOfName(names, name);
+    const column = place === undefined ? undefined : columns[place];
     if (column) selected.add(column);
     else if (!(isStacked && STACK_COLUMNS.includes(name))) unknown.push(name);
   }

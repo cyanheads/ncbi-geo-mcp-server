@@ -6,9 +6,11 @@
 import { describe, expect, it } from 'vitest';
 import type { MatrixRef } from '@/services/ncbi/types.js';
 import { laterCall, outcome, take, testContext } from '../../helpers/context.js';
+import { matrixPath, matrixWithValues, serveArrays } from '../../helpers/expression-data.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz, lines } from '../../helpers/fixtures.js';
 import { countPath, summaries, summary } from '../../helpers/geo-answers.js';
+import { matrixFolder } from '../../helpers/geo-records.js';
 import { brokenOff, status, unreadable, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 
@@ -237,6 +239,79 @@ describe('locate', () => {
     const { matrices, gaps } = await locateMixed();
     expect(matrices).toMatchObject([{ organisms: ['Mus musculus'] }]);
     expect(gaps).toEqual([]);
+  });
+});
+
+describe('locate, for arrays of designed sequences', () => {
+  const MADE = 'synthetic construct';
+  const HUMAN = 'Homo sapiens';
+  const MOUSE = 'Mus musculus';
+
+  /** A study on GPL1 with a sample of each organism. */
+  const serveSamplesOf = (organisms: readonly string[], taxon: string) => {
+    const samples = organisms.map((organism, place) => ({ gsm: `GSM90${place}`, organism }));
+    const values = { GPL1: [['p1', ...samples.map((_, place) => place)]] as const };
+    serveArrays(ncbi, { gse: 'GSE900', samples, taxa: { GPL1: taxon }, values });
+  };
+  const locate = () => clock.settle(services.matrices.locate('GSE900', testContext()));
+
+  it.each([
+    [
+      "every organism of the samples in place of the platform's own",
+      MADE,
+      [HUMAN, MOUSE, HUMAN],
+      [HUMAN, MOUSE],
+    ],
+    ['those of the samples that have genes', MADE, [MADE, HUMAN], [HUMAN]],
+    [
+      "the platform's other organism, whatever the samples are",
+      `Rattus norvegicus; ${MADE}`,
+      [HUMAN],
+      ['Rattus norvegicus'],
+    ],
+    ['what there is when the samples name no other', MADE, [MADE, MADE], [MADE]],
+    [
+      'the organism of any other platform, whatever the samples are',
+      HUMAN,
+      ['Pan troglodytes'],
+      [HUMAN],
+    ],
+    ['every organism of any other platform', `${HUMAN}; ${MOUSE}`, [HUMAN], [HUMAN, MOUSE]],
+  ])('looks genes up in %s', async (_what, taxon, ofSamples, organisms) => {
+    serveSamplesOf(ofSamples, taxon);
+    expect(await locate()).toMatchObject({ matrices: [{ platform: 'GPL1', organisms }], gaps: [] });
+  });
+
+  it("reads the samples' organisms too where only the header says what the platform is", async () => {
+    serveSamplesOf([HUMAN, MOUSE], MADE);
+    const text = matrixWithValues(
+      'GSE900',
+      [{ gsm: 'GSM900' }, { gsm: 'GSM901', organism: MOUSE }],
+      [['p1', 1, 2]],
+    );
+    ncbi.file(matrixPath('GSE900'), gz(text.replace('"9606"', '"32630"')));
+    ncbi.eutils('esummary', {}, [status(400)]);
+    expect((await locate()).matrices).toMatchObject([{ organisms: [HUMAN, MOUSE] }]);
+  });
+
+  it('counts the samples of every file a platform has', async () => {
+    serveSamplesOf([HUMAN, MOUSE], MADE);
+    const names = ['GSE900-GPL1_series_matrix-1.txt.gz', 'GSE900-GPL1_series_matrix-2.txt.gz'];
+    const folder = matrixFolder('GSE900');
+    ncbi.directory(
+      folder,
+      names.map((name) => ({ name })),
+    );
+    for (const [place, organism] of [HUMAN, MOUSE].entries()) {
+      const samples = [{ gsm: `GSM90${place}`, organism }];
+      const listed = ['GSM900', 'GSM901'];
+      const text = matrixWithValues('GSE900', samples, [['p1', 1]], { listed });
+      ncbi.file(`${folder}${names[place]}`, gz(text));
+    }
+    expect((await locate()).matrices.map(({ organisms }) => organisms)).toEqual([
+      [HUMAN, MOUSE],
+      [HUMAN, MOUSE],
+    ]);
   });
 });
 

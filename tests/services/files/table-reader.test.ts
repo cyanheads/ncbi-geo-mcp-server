@@ -74,6 +74,7 @@ describe('a real table', () => {
       type: 'text',
       role: 'identifier',
       idType: 'symbol',
+      examples: ['A1BG', 'A1BG-AS1', 'A1CF'],
       missing: 0,
     });
     expect(opened.columns[1]).toEqual({
@@ -195,6 +196,7 @@ describe('a header that repeats', () => {
       type: 'number',
       role: 'identifier',
       idType: 'gene_id',
+      examples: ['643837', '148398', '339451'],
       missing: 0,
     });
   });

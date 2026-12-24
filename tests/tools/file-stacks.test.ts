@@ -98,6 +98,10 @@ describe('files of single samples with matching columns', () => {
       ['GSM903', '3'],
     ]);
     expect(genes.data.geneMatches).toMatchObject([{ rows: 3, column: 'Gene' }]);
+    expect(genes.data.columns[0]).not.toHaveProperty('examples');
+    const none = await readFile({ files: [THREE, ONE], contains: 'kidney' });
+    expect(none.data.columns[0]?.examples).toEqual(['TP53', 'ACTB', 'MDM2']);
+    expect(none.data.notice).toContain('Column Gene holds identifiers such as TP53.');
     const text = await readFile({ files, contains: 'mdm' });
     expect(text.data.rows).toEqual([[THREE, 'GSM903', 'MDM2', '5']]);
   });

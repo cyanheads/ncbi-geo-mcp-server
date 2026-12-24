@@ -246,6 +246,31 @@ describe('findAttribute', () => {
     expect(find(sheet, 'sjögren - type'.normalize('NFC'))).toBe('Sjögren – type'.normalize('NFD'));
   });
 
+  it('takes a name without its accents, or with others', async () => {
+    const sheet = await oneChannel(['Âge: 5', 'Ménopause – état: 1']);
+    expect(find(sheet, 'age')).toBe('Âge');
+    expect(find(sheet, 'AGÈ')).toBe('Âge');
+    expect(find(sheet, 'menopause - etat')).toBe('Ménopause – état');
+    expect(find(sheet, 'menopause \\- etat')).toBe('Ménopause – état');
+  });
+
+  it('takes the name that has the accents asked for, before one that differs in them', async () => {
+    const sheet = await oneChannel(['état – x: 1', 'etat – x: 2', 'ÉTÁT – x: 3']);
+    for (const [asked, key] of [
+      ['ETAT – X', 'etat – x'],
+      ['etat - x', 'etat – x'],
+      ['État - x', 'état – x'],
+      ['état \\- x', 'état – x'],
+      ['étát - x', 'ÉTÁT – x'],
+    ] as const) {
+      expect(find(sheet, asked), asked).toBe(key);
+    }
+    expect(failure(() => find(sheet, 'ëtat - x'))).toMatchObject({
+      message: '"ëtat - x" can mean "état – x" and "etat – x" and "ÉTÁT – x".',
+      data: { reason: 'ambiguous_attribute' },
+    });
+  });
+
   it('takes the Greek letter for the micro sign, in a name and in a value', async () => {
     const [micro, mu] = [String.fromCodePoint(0xb5), String.fromCodePoint(0x3bc)];
     const sheet = await oneChannel([`dose (${micro}M): 5 ${micro}M`]);
@@ -322,6 +347,37 @@ describe('selectSamples', () => {
     expect(containing("patient's")).toEqual(['GSM1']);
   });
 
+  it('finds a word whichever of the two has the accent, in a value and in a text', async () => {
+    const sheet = await sheetOf([
+      { gsm: 'GSM1', title: 'CD4 naïve', characteristics: ['state: naïve'] },
+      { gsm: 'GSM2', source: 'NAIVE cells', characteristics: ['state: Naive'] },
+      { gsm: 'GSM3', description: 'naïve'.normalize('NFD'), characteristics: ['state: memory'] },
+      { gsm: 'GSM4', title: 'native', characteristics: ['state: naive-like'] },
+    ]);
+    for (const word of ['naive', 'naïve', 'NAÏVE'.normalize('NFD')]) {
+      expect(where(sheet, 'state', word), word).toEqual(['GSM1', 'GSM2']);
+      const containing = selectSamples(sheet, { contains: word }).map(({ gsm }) => gsm);
+      expect(containing, word).toEqual(['GSM1', 'GSM2', 'GSM3']);
+    }
+    expect(sheet.samples[0]?.attributes.state).toBe('naïve');
+  });
+
+  it.each([
+    ['a zero-width space', 0x200b],
+    ['a combining accent', 0x301],
+  ])('finds nothing by %s alone', async (_what, code) => {
+    const sheet = await sheetOf([
+      { gsm: 'GSM1', title: 'naïve', characteristics: ['state: naïve'] },
+      { gsm: 'GSM2', title: 'liver' },
+    ]);
+    const typed = String.fromCodePoint(code);
+    expect(selectSamples(sheet, { contains: typed })).toEqual([]);
+    expect(where(sheet, 'state', typed)).toEqual([]);
+    expect(failure(() => where(sheet, typed, 'naive')).data).toEqual({
+      reason: 'unknown_attribute',
+    });
+  });
+
   it('takes accessions in any case, and keeps the order of the sheet', async () => {
     const sheet = await oneChannel([], [], []);
     const samples = ['gsm3', ' GSM1 ', 'GSM99'];
@@ -352,6 +408,29 @@ describe('summarizeAttributes', () => {
     const sheet = await oneChannel(['t: a'], ['t: a'], ['t: b']);
     const [t] = summarizeAttributes(sheet, sheet.samples.slice(0, 2), 5);
     expect(t).toMatchObject({ samplesWith: 2, distinct: 1, varies: false });
+  });
+
+  it('spans the numbers of the given samples, those of values it does not list included', async () => {
+    const sheet = await oneChannel(
+      ['age: 70', 'b: x'],
+      ['age: 9'],
+      ['age: 9'],
+      ['age: NA'],
+      ['b: y'],
+    );
+    const [age, b] = summarizeAttributes(sheet, sheet.samples, 1);
+    expect(age).toMatchObject({
+      values: [{ value: '9', count: 2 }],
+      valuesOmitted: 2,
+      samplesWith: 4,
+      // The sample without an age is not counted as one with none.
+      numeric: { min: 9, max: 70, missing: 1 },
+    });
+    expect(b).not.toHaveProperty('numeric');
+    const [narrowed] = summarizeAttributes(sheet, sheet.samples.slice(1, 3), 5);
+    expect(narrowed?.numeric).toEqual({ min: 9, max: 9, missing: 0 });
+    const [none] = summarizeAttributes(sheet, sheet.samples.slice(3), 5);
+    expect(none).not.toHaveProperty('numeric');
   });
 
   it('says that an attribute none of the samples has does not vary', async () => {

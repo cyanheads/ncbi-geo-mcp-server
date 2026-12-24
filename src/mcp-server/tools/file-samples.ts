@@ -18,6 +18,8 @@ import type {
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
 import type { FileColumn } from './file-columns.js';
+import { describeEmptySheet } from './no-samples.js';
+import type { Notices } from './notices.js';
 
 /** The study whose folder a file is in; `undefined` for a file of one sample. */
 export function studyOf({ url = '' }: RemoteFile): string | undefined {
@@ -110,12 +112,26 @@ export interface MatchedTable extends OpenTable {
   match?: SampleMatch;
 }
 
-/** Matches the columns of a study's file with the samples of that study. */
+/** Matches the columns of a study's file with the samples of that study, when it lists any. */
 export function matchFile(table: OpenTable, sheets: FileSheets): MatchedTable {
   const sheet = table.file.gsm ? undefined : sheetOf(table.file, sheets);
-  if (!sheet) return table;
+  if (!sheet || sheet.samples.length === 0) return table;
   const matched = matchTable(table, sheet);
   return { ...matched.table, match: matched.match };
+}
+
+/** Names each study with a table here whose record lists no samples. */
+export async function addNoSamplesNotices(
+  tables: readonly OpenTable[],
+  { ofStudies }: FileSheets,
+  notices: Notices,
+  gaps: Gap[],
+  ctx: Context,
+): Promise<void> {
+  for (const study of new Set(tables.flatMap(({ file }) => studyOf(file) ?? []))) {
+    if (ofStudies.get(study)?.samples.length !== 0) continue;
+    notices.add(await describeEmptySheet(study, gaps, ctx));
+  }
 }
 
 const distinct = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [

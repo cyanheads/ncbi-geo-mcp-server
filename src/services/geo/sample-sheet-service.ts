@@ -46,6 +46,8 @@ interface StudySamples {
   /** Curated groups by GSM. */
   curated: ReadonlyMap<string, readonly NamedValue[]>;
   gaps: Gap[];
+  /** Those the study's record names, when it lists no samples that would. */
+  organisms?: readonly string[];
   samples: readonly SampleRecord[];
   sources: SampleSheet['sources'];
 }
@@ -112,11 +114,8 @@ export function createSampleSheetService(): SampleSheetService {
     return { files, gaps };
   }
 
-  /** Samples from the matrix files or, when those lack any, from the record viewer. */
-  async function readSamples(
-    gse: string,
-    ctx: Context,
-  ): Promise<Pick<StudySamples, 'samples' | 'sources' | 'gaps'>> {
+  /** Samples from the matrix files or, when those lack any, from the record viewer. None when the study's record lists none. */
+  async function readSamples(gse: string, ctx: Context): Promise<Omit<StudySamples, 'curated'>> {
     const { files, gaps } = await matrixFiles(gse, ctx);
     const samples = files.flatMap((file) => file.samples);
     const sources = files.map(({ header: { fileDate } }) => ({
@@ -130,7 +129,9 @@ export function createSampleSheetService(): SampleSheetService {
     const viewerSource = [{ study: gse, from: 'record_viewer' as const }];
     if (!listed) {
       // No matrix file says nothing about the study. This does, and throws when there is none.
-      const { sampleIds } = (await getServices().records.study(gse, ctx)).study;
+      const { sampleIds, organisms } = (await getServices().records.study(gse, ctx)).study;
+      // The viewer would send an empty text for these samples, which for any other study is a failed read.
+      if (sampleIds.length === 0) return { samples: [], organisms, sources: [], gaps: [] };
       const fromViewer = await readViewerSamples(gse, ctx);
       const missing = missingSamples(gse, fromViewer, sampleIds);
       return { samples: fromViewer, sources: viewerSource, gaps: missing };
@@ -161,7 +162,9 @@ export function createSampleSheetService(): SampleSheetService {
         curatedValues(await dataSetsOf(gse, part), part),
       ),
     ]);
-    const study = { ...read, curated, gaps: [...read.gaps, ...curatedGaps] };
+    // Without samples there are no groups to miss.
+    const gaps = read.samples.length > 0 ? [...read.gaps, ...curatedGaps] : read.gaps;
+    const study = { ...read, curated, gaps };
     if (study.gaps.length === 0) studyCache.set(gse, study);
     return study;
   }
@@ -318,11 +321,11 @@ async function curatedValues(
 }
 
 function toSheet(studies: string[], study: StudySamples): SampleSheet {
-  const { samples, curated, sources, gaps } = study;
+  const { samples, organisms = organismsOf(samples), curated, sources, gaps } = study;
   return {
     studies,
     platforms: [...new Set(samples.map(({ platform }) => platform))],
-    organisms: organismsOf(samples),
+    organisms: [...organisms],
     ...keyAttributes(samples, curated),
     // One entry for the files of several platforms that share a date.
     sources: [

@@ -89,6 +89,20 @@ describe.each(FORMATS)('an %s workbook', (format, write) => {
     });
   });
 
+  it('takes a name without its accents, but first the one that has those asked for', async () => {
+    const sheets = { Gène: [['accent']], Gene: [['plain']], Contrôle: [['other']] };
+    for (const [asked, name] of [
+      ['controle', 'Contrôle'],
+      ['GENE', 'Gene'],
+      ['GÈNE', 'Gène'],
+    ] as const) {
+      expect((await open(sheets, { sheet: asked })).sheet, asked).toBe(name);
+    }
+    expect(await outcome(open(sheets, { sheet: 'gëne' }))).toMatchObject({
+      data: { reason: 'unknown_sheet' },
+    });
+  });
+
   it('has no sheet of another name, and says which it has', async () => {
     expect(await outcome(open(SHEETS, { sheet: 'S2' }))).toMatchObject({
       code: JsonRpcErrorCode.ValidationError,

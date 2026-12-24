@@ -10,9 +10,9 @@ import { VALUE_TYPES } from './study-matrices.js';
 import { dataNoticeField } from './submitter-text.js';
 
 const inputKind = z
-  .enum(['symbol', 'locus_tag', 'alias', 'gene_id', 'ensembl_id', 'feature_id'])
+  .enum(['symbol', 'locus_tag', 'alias', 'gene_id', 'ensembl_id', 'mirna', 'feature_id'])
   .describe(
-    'What the input was read as. locus_tag: a systematic name such as YFL039C. feature_id: a row ID.',
+    'What the input was read as. locus_tag: a systematic name such as YFL039C. mirna: a microRNA. feature_id: a row ID.',
   );
 
 const statsFields = {
@@ -37,7 +37,9 @@ const matrixSample = z
   .object({
     gsm: z.string().describe('Sample accession.'),
     title: z.string().describe('Sample title.'),
-    attributes: attributeValuesField.describe('Its attributes, without those in commonAttributes.'),
+    attributes: attributeValuesField.describe(
+      'Its attributes, without those in commonAttributes. When the call names attributes, only those.',
+    ),
     group: z.string().optional().describe('The id of its group. Absent when it is in none.'),
     columnTotal: z
       .number()
@@ -52,6 +54,12 @@ const matrixFeature = z
     genes: z
       .array(z.object(geneFields).describe('One gene.'))
       .describe('Every gene the row measures. Empty when the gene tables read name none for it.'),
+    microRNAs: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'The microRNAs the row measures, by name, or by miRBase accession where its table gives no name. Absent when the tables read name none for it.',
+      ),
     matched: z
       .array(
         z
@@ -59,9 +67,17 @@ const matrixFeature = z
             input: z.string().describe('The entry of genes or features.'),
             as: inputKind,
             via: z
-              .enum(['gene_id', 'ensembl_id', 'symbol', 'locus_tag', 'alias', 'feature_id'])
+              .enum([
+                'gene_id',
+                'ensembl_id',
+                'symbol',
+                'locus_tag',
+                'alias',
+                'mirna',
+                'feature_id',
+              ])
               .describe(
-                'What ties the row to it. alias is the weakest: the row can belong to another gene.',
+                'What ties the row to it. mirna: the microRNA by its whole name or accession. alias is the weakest: the row can belong to another gene.',
               ),
           })
           .describe('One entry.'),
@@ -157,12 +173,14 @@ const matrix = z
       )
       .describe('Gene tables that were read to tie rows to genes.'),
     commonAttributes: attributeValuesField.describe(
-      'Attributes with the same value in every selected sample.',
+      'Attributes with the same value in every selected sample. When the call names attributes, only those: others the samples share are not listed.',
     ),
     samples: z
       .array(matrixSample)
       .optional()
-      .describe('The samples of values, in that order: one page of the selected ones.'),
+      .describe(
+        'The samples of values, in that order: one page of the selected ones. Those in samplesWithoutValues come after all others, each part in the order of the study.',
+      ),
     samplesSelected: z.number().int().describe('Selected samples this matrix answers for.'),
     samplesWithoutValues: z
       .array(z.string())
@@ -177,7 +195,9 @@ const matrix = z
             name: z.string().describe('The attribute values, or the name given in groups.'),
             by: attributeValuesField
               .optional()
-              .describe('The attribute values that define it. Absent for groups.'),
+              .describe(
+                'The attribute values that define it, each in its most common spelling. Absent for a group given in groups.',
+              ),
             sampleCount: z.number().int().describe('Its selected samples in this matrix.'),
           })
           .describe('One group.'),
@@ -198,6 +218,12 @@ const matrix = z
       .int()
       .optional()
       .describe('Rows found. Absent when none were asked for or the matrix was not read.'),
+    featureIdExamples: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'A few row IDs of the matrix, as it writes them, for features. Present only when unresolved has an input that needs one: unknown_feature or platform_not_annotated.',
+      ),
   })
   .describe('One matrix.');
 
@@ -257,7 +283,7 @@ export const expressionOutput = z.object({
               'unknown_feature',
             ])
             .describe(
-              'unknown_gene: neither NCBI nor the gene tables read have such a gene for this organism. ambiguous: an alias of several genes, listed in candidates. not_measured: no row maps to it, which is not zero expression. not_checked: a source could not be read; gaps says which. platform_not_annotated: use features. unknown_feature: no row has this ID.',
+              'unknown_gene: neither NCBI nor the gene tables read have such a gene for this organism. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. not_measured: no row maps to it, which is not zero expression. not_checked: a source could not be read; gaps says which. platform_not_annotated: no table read ties rows to genes or, for a microRNA, to the kind of input given, name or accession; use features, with row IDs such as those in featureIdExamples of the matrix. unknown_feature: no row has this ID; featureIdExamples shows how the matrix writes them.',
             ),
           candidates: z
             .array(
@@ -271,6 +297,12 @@ export const expressionOutput = z.object({
             )
             .optional()
             .describe('Genes the input can mean. Pass the geneId of one.'),
+          nearNames: z
+            .array(z.string())
+            .optional()
+            .describe(
+              'MicroRNAs the platform names that can be the input, such as the same one with or without its strand. Pass the one you mean in genes.',
+            ),
         })
         .describe('One input without a row.'),
     )

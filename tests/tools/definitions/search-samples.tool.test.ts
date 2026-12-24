@@ -982,14 +982,94 @@ describe('when nothing matches', () => {
   });
 });
 
+// Entrez counts a study, its samples, and its platforms under the study's accession. All 268 studies whose record
+// lists no samples counted 1 there on 2026-12-24, and the least of 61 others was 4, for a study of two samples.
+describe('a study that lists no samples', () => {
+  const NONE = 'GSE900 lists no samples of its own. ncbigeo_get_study shows what is there instead.';
+  const GSM = { 'gsm[ETYP]': 8_918_159 };
+  const none = { '"GSE900"[ACCN]': 1 };
+
+  it.each<[string, Input, Record<string, number>]>([
+    ['by itself', {}, {}],
+    ['with a query', { query: 'liver' }, { 'liver[All Fields]': 90_000 }],
+    [
+      'with an attribute',
+      { attributes: [{ names: ['sex'], values: ['F'] }] },
+      { '"sex: f"[RESN]': 400_000 },
+    ],
+    ['in the samples view', { view: 'samples' }, {}],
+  ])('is named as why nothing matches, %s', async (_, input, others) => {
+    ncbi.eutils('esearch', {}, found([], { counts: { ...GSM, ...others, ...none } }));
+    const { data } = await search({ studies: ['GSE900'], ...input });
+    expect(data).toMatchObject({ total: 0, notice: NONE });
+  });
+
+  it('is named when study_type leaves its accession to the search for studies', async () => {
+    serve([], {
+      gse: found(['200000900'], { counts: { 'gse[ETYP]': 280_000, ...none } }),
+      gsm: { counts: { ...GSM, 'GSE900[ACCN]': 1 } },
+    });
+    const { data } = await search({ study_type: 'RNA-seq', studies: ['GSE900'] });
+    expect(data).toMatchObject({ total: 0, notice: NONE });
+  });
+
+  it('is named beside the samples of the other studies asked for', async () => {
+    const counts = [GSM, { '"GSE900"[ACCN]': 1, '"GSE899"[ACCN]': 1, '"GSE901"[ACCN]': 5 }];
+    serve(FOUR, { gsm: { counts } });
+    const { data } = await search({ studies: ['GSE900', 'GSE899', 'GSE901'] });
+    expect(data.total).toBe(4);
+    expect(data.notice).toContain(
+      'GSE900, GSE899 list no samples of their own. ncbigeo_get_study shows what is there instead.',
+    );
+  });
+
+  it('is not what a study is whose samples the other filters rule out', async () => {
+    const counts = { ...GSM, 'liver[All Fields]': 90_000, '"GSE901"[ACCN]': 4 };
+    ncbi.eutils('esearch', {}, found([], { counts }));
+    const { data } = await search({ studies: ['GSE901'], query: 'liver' });
+    expect(data.notice).toContain('Each filter matches records on its own');
+    expect(data.notice).not.toContain('no samples');
+  });
+
+  it('is not said of a study named in query, or of one Entrez lacks', async () => {
+    ncbi.eutils('esearch', {}, found([], { counts: { ...GSM, 'GSE900[ACCN]': 1 } }));
+    const inQuery = await search({ query: 'GSE900[ACCN]' });
+    expect(inQuery.data.notice).not.toContain('no samples');
+    ncbi.eutils('esearch', {}, found([], { notFound: ['GSE999999999[ACCN]'] }));
+    const absent = await search({ studies: ['GSE999999999'] });
+    expect(absent.data.notice).not.toContain('no samples');
+  });
+});
+
 describe('an attribute value with signs Entrez ignores', () => {
   it('is said to match more than it seems to', async () => {
     serve(FOUR);
     const attributes = [{ names: ['cell type'], values: ['CD4+ T cells', 'T cells'] }];
     expect((await search({ attributes })).data.notice).toBe(
-      'Entrez ignores +, -, <, and > in attribute values, so CD4+ T cells also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.',
+      'Entrez ignores +, -, <, >, and * in attribute values, so CD4+ T cells also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.',
     );
   });
+
+  // `age: 6*` finds the 4,484 samples of `age: 6`, and `age: ≥60` none.
+  it.each(['6*', '*mab', '>60', '> 60', '>=60', '≥60', '< 0.05'])(
+    'says that %j is no range or wildcard',
+    async (value) => {
+      serve(FOUR);
+      const { data } = await search({ attributes: [{ names: ['age'], values: [value] }] });
+      expect(data.notice).toContain(
+        'Attribute values have no ranges or wildcards: list each value, such as 61, 62, and 63.',
+      );
+    },
+  );
+
+  it.each(['c.35G>A', 'DRB1*04:01', '60-69', 'WT'])(
+    'does not take %j for a range or a wildcard',
+    async (value) => {
+      serve(FOUR);
+      const { data } = await search({ attributes: [{ names: ['age'], values: [value] }] });
+      expect(data.notice ?? '').not.toContain('wildcards');
+    },
+  );
 });
 
 describe('text a submitter wrote', () => {

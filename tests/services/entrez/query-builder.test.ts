@@ -279,6 +279,8 @@ describe('attributes', () => {
     ['-80', true],
     ['stored at −80 °C', true],
     ['log2 (-1.5)', true],
+    ['6*', true],
+    ['DRB1*04:01', true],
     ['IL-6', false],
     ['65-70', false],
     ['T-cell', false],

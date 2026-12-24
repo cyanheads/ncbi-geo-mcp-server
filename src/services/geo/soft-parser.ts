@@ -150,15 +150,6 @@ export function softText({ kind, id, fields }: Omit<SoftRecord, 'columns'>): str
 /** `host` is the one the fields came from, named when a field every study has is missing. */
 export function studyRecord(accession: string, fields: Fields, host: NcbiHost): StudyRecord {
   const status = first(fields, 'status');
-  const relations = all(fields, 'relation');
-  const related = (label: string) =>
-    relations.flatMap((relation) => {
-      const accession = new RegExp(`^${label}:\\s*(GSE\\d+)`, 'i').exec(relation)?.[1];
-      return accession ? [accession] : [];
-    });
-  const linked = (label: string, id: RegExp) =>
-    relations.find((relation) => relation.startsWith(`${label}:`))?.match(id)?.[0];
-
   return defined({
     accession,
     title: required(fields, 'title', host),
@@ -177,11 +168,47 @@ export function studyRecord(accession: string, fields: Fields, host: NcbiHost): 
     platforms: all(fields, 'platform_id'),
     // One line per sample in the record viewer, one line for all of them in a matrix file.
     sampleIds: all(fields, 'sample_id').flatMap((ids) => ids.match(/GSM\d+/g) ?? []),
-    superSeriesOf: related('SuperSeries of'),
-    subSeriesOf: related('SubSeries of'),
-    bioproject: linked('BioProject', /\bPRJ[A-Z]+\d+/),
-    sraStudy: linked('SRA', /\b[SED]RP\d+/),
+    ...studyRelations(all(fields, 'relation')),
   });
+}
+
+/** The relations GEO writes with one accession a line, by the field that lists them. */
+const ACCESSION_RELATIONS = [
+  { field: 'superSeriesOf', form: /^SuperSeries of:\s*(GSE\d+)\s*$/i },
+  { field: 'subSeriesOf', form: /^SubSeries of:\s*(GSE\d+)\s*$/i },
+  { field: 'reanalysisOf', form: /^Reanalysis of:\s*(GS[EM]\d+)\s*$/i },
+  { field: 'reanalyzedBy', form: /^Reanalyzed by:\s*(GS[EM]\d+)\s*$/i },
+] as const;
+
+/** The databases a record links to by URL, by the field for the accession in it. */
+const DATABASE_LINKS = [
+  { field: 'bioproject', form: /^BioProject:.*?\b(PRJ[A-Z]+\d+)/ },
+  { field: 'sraStudy', form: /^SRA:.*?\b([SED]RP\d+)/ },
+] as const;
+
+type StudyRelations = Pick<
+  StudyRecord,
+  (typeof ACCESSION_RELATIONS | typeof DATABASE_LINKS)[number]['field'] | 'otherRelations'
+>;
+
+/** Each relation line in one field. A line that says more than its field could hold is in `otherRelations`, as written. */
+function studyRelations(lines: readonly string[]): StudyRelations {
+  const relations: StudyRelations = {
+    superSeriesOf: [],
+    subSeriesOf: [],
+    reanalysisOf: [],
+    reanalyzedBy: [],
+    otherRelations: [],
+  };
+  for (const line of lines) {
+    const list = ACCESSION_RELATIONS.find(({ form }) => form.test(line));
+    const link = DATABASE_LINKS.find(({ field, form }) => !relations[field] && form.test(line));
+    const accession = (list ?? link)?.form.exec(line)?.[1];
+    if (list && accession) relations[list.field].push(accession.toUpperCase());
+    else if (link && accession) relations[link.field] = accession;
+    else relations.otherRelations.push(line);
+  }
+  return relations;
 }
 
 /**

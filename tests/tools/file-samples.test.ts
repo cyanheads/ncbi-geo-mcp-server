@@ -5,6 +5,8 @@
 
 import { describe, expect, it } from 'vitest';
 import { readFileTool } from '@/mcp-server/tools/definitions/read-file.tool.js';
+import { testContext } from '../helpers/context.js';
+import { serveGeneNames, TP53 } from '../helpers/expression-data.js';
 import { useFakeClock } from '../helpers/fake-clock.js';
 import { fixture, fixtureText } from '../helpers/fixtures.js';
 import { summaries, summary } from '../helpers/geo-answers.js';
@@ -16,7 +18,7 @@ import { callTool } from '../helpers/tool-calls.js';
 
 const clock = useFakeClock();
 const ncbi = useNcbi();
-useServices();
+const services = useServices();
 
 const FILE = 'GSE900_counts.txt.gz';
 type Input = Parameters<typeof callTool<typeof readFileTool>>[1];
@@ -195,6 +197,70 @@ describe('processing notes', () => {
     expect(data).not.toHaveProperty('sampleMatch');
     expect(data.shownColumns).toEqual(['Gene', 'value']);
     expect(data.gaps).toEqual([]);
+  });
+});
+
+describe('a study that lists no samples', () => {
+  /** GSE900 without samples, of the study it reanalyzes, and its table. */
+  function serveNone(): void {
+    const recordLines = [
+      '!Series_sample_organism = Homo sapiens',
+      '!Series_relation = Reanalysis of: GSE307589',
+    ];
+    serveStudies(ncbi, { gse: 'GSE900', samples: [], recordLines });
+    serveFile(ncbi, FILE, tsv(['Entrez', 'S1', 'S2'], ['7157', 1, 2], ['2064', 3, 4]));
+  }
+
+  it('is no gap beside its table, and no column is said to miss a sample', async () => {
+    serveNone();
+    const { data, text } = await readFile();
+    expect(data).toMatchObject({ totalRows: 2, matchedRows: 2, gaps: [], dataProcessing: [] });
+    expect(data).not.toHaveProperty('sampleMatch');
+    expect(rolesOf(data)).toEqual({ Entrez: 'identifier', S1: 'number', S2: 'number' });
+    expect(data.notice).toBe(
+      'GSE900 lists no samples of its own. It reanalyzes the data of GSE307589, which ncbigeo_get_samples reads.',
+    );
+    expect(text).not.toContain('Missing from this answer');
+    expect(ncbi.requests('viewer').map(({ params }) => params.targ)).toEqual(['self']);
+  });
+
+  it('still has its genes looked up, in the organisms its record names', async () => {
+    serveNone();
+    serveGeneNames(ncbi, ['TP53'], [TP53]);
+    const { data } = await readFile({ genes: ['TP53'] });
+    expect(data.rows).toEqual([['7157', '1', '2']]);
+    expect(data.geneMatches).toMatchObject([{ input: 'TP53', status: 'matched' }]);
+  });
+
+  // The sheet and the record are each kept for an hour, from when they were read.
+  it('costs no row when its record is asked for again and does not come', async () => {
+    serveNone();
+    await clock.settle(services.records.study('GSE900', testContext()));
+    await clock.advance(10 * 60_000);
+    await readFile();
+    await clock.advance(55 * 60_000);
+    ncbi.viewer({}, [status(503)]);
+    ncbi.missing(matrixFolder('GSE900').replace('matrix/', ''));
+    const { data } = await readFile();
+    expect(data.rows).toHaveLength(2);
+    expect(data.notice).toBe('GSE900 lists no samples of its own.');
+    expect(data.gaps.map(({ part }) => part)).toEqual(['study record']);
+  });
+
+  it('is named once for several of its files, beside a study with samples', async () => {
+    serveNone();
+    const table = tsv(['Entrez', 'S1', 'S2'], ['7157', 5, 6]);
+    serveStudies(
+      ncbi,
+      { gse: 'GSE900', samples: [] },
+      { gse: 'GSE905', samples: [{ gsm: 'GSM951', title: 'S1' }] },
+    );
+    for (const name of ['GSE900_more.txt.gz', 'GSE905_counts.txt.gz']) serveFile(ncbi, name, table);
+    const files = [FILE, 'GSE900_more.txt.gz', 'GSE905_counts.txt.gz'];
+    const { data } = await readFile({ files });
+    expect(data.notice?.split('GSE900 lists no samples of its own.')).toHaveLength(2);
+    expect(data.notice).not.toContain('GSE905 lists');
+    expect(data.sampleMatch?.matched).toMatchObject([{ gsm: 'GSM951' }]);
   });
 });
 

@@ -11,6 +11,7 @@ import {
   copyable,
   indented,
   link,
+  renderCell,
   renderDataProcessing,
   renderGaps,
   renderPage,
@@ -37,11 +38,11 @@ export function renderFileTable(output: FileTableOutput): string {
     `**Columns**: ${columns.length} of ${totalColumns} shown. Left out by column_limit: ${truncated}.`,
     table(
       ['Column', 'Type', 'Role', 'Identifiers', 'Sum over the file', 'Missing', 'Text cells'],
-      columns.map(({ name, type, role, idType, sum, missing, textCells }) => [
+      columns.map(({ name, type, role, idType, examples, sum, missing, textCells }) => [
         codeCell(name),
         type,
         role,
-        idType,
+        { markdown: identifierCell(idType, examples) },
         sum,
         missing,
         textCells && `${textCells.count}, such as ${textCells.examples.join(', ')}`,
@@ -64,6 +65,13 @@ export function renderFileTable(output: FileTableOutput): string {
     renderStaged(staged),
     renderGaps(gaps),
   );
+}
+
+/** The kind of identifier in a column, and some as the file writes them. */
+function identifierCell(idType = '', examples: readonly string[] = []): string {
+  if (examples.length === 0) return idType;
+  const listed = examples.map((example) => renderCell(codeCell(example))).join(', ');
+  return `${idType && `${idType}, `}such as ${listed}`;
 }
 
 /** Tabs and spaces would not show. */
@@ -115,11 +123,13 @@ function renderDetails({
 
 function renderGenes(matches: readonly GeneMatch[]): string {
   if (matches.length === 0) return '';
+  const hasNearNames = matches.some(({ nearNames }) => nearNames);
+  const header = ['Input', 'Status', 'Rows', 'Column', 'Identifiers found', 'Candidates'];
   return blocks(
     '**Genes asked for**',
     table(
-      ['Input', 'Status', 'Rows', 'Column', 'Identifiers found', 'Candidates'],
-      matches.map(({ input, status, rows, column, identifiers, candidates = [] }) => [
+      [...header, ...(hasNearNames ? ['Near names'] : [])],
+      matches.map(({ input, status, rows, column, identifiers, candidates = [], nearNames }) => [
         codeCell(input),
         status,
         rows,
@@ -132,6 +142,7 @@ function renderGenes(matches: readonly GeneMatch[]): string {
               .join(', '),
           )
           .join('; '),
+        ...(hasNearNames ? [nearNames?.join(', ')] : []),
       ]),
     ),
   );

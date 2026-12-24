@@ -285,6 +285,17 @@ describe('renderAttributes', () => {
       valuesOmitted: 0,
       column: 'ch2_cell_type',
     });
+    const dose = { ...attribute, key: 'dose', name: 'dose' };
+    const spanned = [
+      { ...dose, numeric: { min: -0.5, max: 20, unit: '*h', missing: 0 } },
+      { ...dose, numeric: { min: 0, max: 0, missing: 2 } },
+    ];
+    expect(itemsOf(renderAttributes(spanned)).map(({ first }) => first)).toEqual([
+      expect.stringContaining(
+        'values left out: 0, numbers from -0.5 to 20 *h, samples marked as having no value: 0, column',
+      ),
+      expect.stringContaining('numbers from 0 to 0, samples marked as having no value: 2, column'),
+    ]);
     expect(itemsOf(renderAttributes([attribute]))).toEqual([
       {
         first:

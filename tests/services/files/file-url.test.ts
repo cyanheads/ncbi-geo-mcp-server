@@ -136,6 +136,10 @@ describe('a file another tool reads', () => {
       `${GEO}series/GSE3nnn/GSE3165/matrix/GSE3165-GPL887_series_matrix.txt.gz`,
     ],
     [
+      'GSE9-GPL2_series_matrix-1.txt.gz',
+      `${GEO}series/GSEnnn/GSE9/matrix/GSE9-GPL2_series_matrix-1.txt.gz`,
+    ],
+    [
       'GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz',
       `${GEO}rnaseq_counts/GSE164nnn/GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz`,
     ],

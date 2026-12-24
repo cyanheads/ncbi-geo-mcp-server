@@ -8,6 +8,9 @@ import { type Cell, isBlank, isInfinite, isNumberWithComma, readNumber } from '.
 
 const MAX_EXAMPLES = 5;
 
+/** Identifiers a column is shown by. */
+const MAX_IDENTIFIERS = 3;
+
 const MONTH = '(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)';
 
 /** `2-Sep`, `Mar-01`. */
@@ -45,14 +48,20 @@ export class ColumnProfile {
   readonly #texts: NotedCells = { count: 0, examples: [] };
   readonly #dates: NotedCells = { count: 0, examples: [] };
   readonly #dateNumbers: NotedCells = { count: 0, examples: [] };
+  /** The first different cells that can name a row, numbers and text apart. */
+  readonly #firstNumbers: string[] = [];
+  readonly #firstTexts: string[] = [];
 
-  /** `isInSum` is false for a cell of a row that is no part of the column's total. */
+  /** `isInSum` is false for a cell of a row that is no part of the column's total, and that names no gene either. */
   add(cell: Cell, isInSum = true): void {
     const value = readNumber(cell);
     if (typeof value === 'number') {
       this.filled++;
       this.#numbers++;
-      if (isInSum) this.#addToSum(value);
+      if (isInSum) {
+        this.#addToSum(value);
+        keepFirst(this.#firstNumbers, cell);
+      }
       if (value >= 0 && Number.isInteger(value)) this.#geneIds++;
       if (isDateNumber(value)) note(this.#dateNumbers, cell);
     } else if (value === null) {
@@ -68,6 +77,7 @@ export class ColumnProfile {
       else if (GENE_IDS.test(text)) this.#geneIds++;
       else if (!ENSEMBL_COMPOUND.test(text)) this.#words++;
       if (DAY_AND_MONTH.test(text)) note(this.#dates, cell);
+      else if (isInSum) keepFirst(this.#firstTexts, cell);
     }
   }
 
@@ -117,6 +127,14 @@ export class ColumnProfile {
     return this.type === 'text' || this.#geneIds === this.#numbers;
   }
 
+  /**
+   * The first different cells of a column of identifiers, as written: its numbers, or its text where it has as much of
+   * that. The rest would mislead, such as the dates that sorting puts before the symbols they were made of.
+   */
+  get examples(): string[] {
+    return [...(this.#numbers > this.#texts.count ? this.#firstNumbers : this.#firstTexts)];
+  }
+
   /** Counts for a column of identifiers. Date numbers mean nothing in a column that is mostly numbers. */
   get dates(): NotedCells {
     if (this.#numbers >= this.#texts.count) return this.#dates;
@@ -127,11 +145,25 @@ export class ColumnProfile {
   }
 }
 
+function keepFirst(kept: string[], cell: Cell): void {
+  if (kept.length >= MAX_IDENTIFIERS) return;
+  const text = String(cell);
+  if (!kept.includes(text)) kept.push(text);
+}
+
 function note(noted: NotedCells, cell: Cell): void {
   noted.count++;
   if (noted.examples.length >= MAX_EXAMPLES) return;
   const text = String(cell);
   if (!noted.examples.includes(text)) noted.examples.push(text);
+}
+
+/** The examples of one column in several files as one list, from each file in turn, so that every way of writing them shows. */
+export function joinExamples(all: readonly (readonly string[])[]): string[] {
+  const inTurn = Array.from({ length: MAX_IDENTIFIERS }, (_, place) =>
+    all.flatMap((examples) => examples[place] ?? []),
+  );
+  return [...new Set(inTurn.flat())].slice(0, MAX_IDENTIFIERS);
 }
 
 /** The noted cells of several columns as one; `undefined` when there are none. */
@@ -148,7 +180,7 @@ const GENE_ID_NAMES: ReadonlySet<string> = new Set(
   ),
 );
 const SYMBOL_NAMES: ReadonlySet<string> = new Set(
-  'gene genes symbol symbols genesymbol genesymbols genename genenames geneshortname externalgenename hgncsymbol mgisymbol ilmngene ucscrefgenename geneassignment'.split(
+  'gene genes symbol symbols genesymbol genesymbols genename genenames geneshortname externalgenename associatedgenename hgncsymbol mgisymbol ilmngene ucscrefgenename geneassignment'.split(
     ' ',
   ),
 );
@@ -180,7 +212,7 @@ function identifierType(name: string, profile: ColumnProfile): TableColumn['idTy
 }
 
 const STATISTIC =
-  /^(?:log2foldchange|logfc|foldchange|pvalue|pval|padj|fdr|qvalue|lfcse|stat|basemean)|(?:log2foldchange|logfc|foldchange|pvalue|pval|padj|fdr|qvalue|lfcse|stat|basemean)$/;
+  /^(?:log2foldchange|log2fc|logfc|foldchange|pvalue|pval|padj|fdr|qvalue|lfcse|stat|basemean)|(?:log2foldchange|log2fc|logfc|foldchange|pvalue|pval|padj|fdr|qvalue|lfcse|stat|basemean)$|^fc$/;
 
 /**
  * The columns as an open table lists them. A column that belongs to a sample is a `number` or `text` one here. What a
@@ -197,11 +229,18 @@ export function describeColumns(
   const hasIdentifier = profiles[0]?.type === 'text' || idTypes.some(Boolean);
   return names.map((name, place) => {
     const profile = profiles[place] as ColumnProfile;
-    const { type, sum, textCells } = profile;
+    const { type, sum, textCells, examples } = profile;
     const missing = profile.missing(rowCount);
     const idType = idTypes[place];
     if (idType || (place === 0 && !(type === 'number' && hasIdentifier) && profile.canNameRows)) {
-      return { name, type, role: 'identifier', idType: idType ?? 'other', missing };
+      return {
+        name,
+        type,
+        role: 'identifier',
+        idType: idType ?? 'other',
+        ...(examples.length > 0 && { examples }),
+        missing,
+      };
     }
     const role =
       type === 'number' && STATISTIC.test(plain(written[place] ?? '')) ? 'statistic' : type;

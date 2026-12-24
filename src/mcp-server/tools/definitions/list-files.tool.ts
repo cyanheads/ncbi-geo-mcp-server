@@ -29,7 +29,7 @@ import {
 } from '@/mcp-server/tools/shared-output.js';
 import { DATA_NOTICE, dataNoticeField } from '@/mcp-server/tools/submitter-text.js';
 import { requireAccession } from '@/services/ncbi/accession.js';
-import { looseText } from '@/services/ncbi/plain-text.js';
+import { looseFinder } from '@/services/ncbi/plain-text.js';
 import { fileType } from '@/services/ncbi/static-listing.js';
 
 const fileLimit = countLimit({
@@ -131,7 +131,7 @@ export const listFilesTool = tool('ncbigeo_list_files', {
     name_contains: z
       .string()
       .optional()
-      .describe('Keep files with this text in their name. Case is ignored.'),
+      .describe('Keep files with this text in their name. Case and accents are ignored.'),
     limit: fileLimit.schema,
     offset: offsetInput.describe('Files to skip. Pass nextOffset from the previous page.'),
   }),
@@ -220,11 +220,9 @@ export const listFilesTool = tool('ncbigeo_list_files', {
     // The same reading of an extension as in `type`, so that `.csv.gz` finds CSV.
     const types = new Set(clean(input.types)?.map((type) => fileType(`file.${type.trim()}`)));
     const nameText = clean(input.name_contains);
-    const text = nameText === undefined ? undefined : looseText(nameText);
+    const hasText = nameText === undefined ? undefined : looseFinder(nameText);
     const matching = ofLevel.filter(
-      ({ name, type }) =>
-        (types.size === 0 || types.has(type)) &&
-        (text === undefined || looseText(name).includes(text)),
+      ({ name, type }) => (types.size === 0 || types.has(type)) && (!hasText || hasText(name)),
     );
     if (matching.length === 0 && ofLevel.length > 0) {
       const found = totalFileTypes(ofLevel).map(({ type, count }) => `${type} (${count})`);

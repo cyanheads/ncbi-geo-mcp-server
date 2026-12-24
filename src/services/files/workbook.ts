@@ -6,7 +6,7 @@
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { type CellValue, readXlsx, streamXlsRows, streamXlsxRows } from 'hucre/xlsx';
 import { WORKBOOK_LIMITS } from '@/services/ncbi/limits.js';
-import { looseText } from '@/services/ncbi/plain-text.js';
+import { placeOfName } from '@/services/ncbi/plain-text.js';
 import { type Cell, isBlank } from './cells.js';
 import { fileFailure } from './file-errors.js';
 import { LEADING_ROWS, readLeading } from './leading-rows.js';
@@ -83,15 +83,11 @@ async function readSheetNames(bytes: Uint8Array, format: WorkbookFormat): Promis
   throw damaged(new Error('The workbook lists no sheets.'));
 }
 
-/** The place of the sheet a caller named, by its exact name or, failing that, ignoring case and outer spaces. */
+/** The place of the sheet a caller named, as {@link placeOfName} finds it. */
 function findSheet(names: readonly string[], wanted: string | undefined): number {
   if (wanted === undefined) return 0;
-  const exact = names.indexOf(wanted);
-  if (exact >= 0) return exact;
-  const alike = names.flatMap((name, index) =>
-    looseText(name) === looseText(wanted) ? [index] : [],
-  );
-  if (alike.length === 1 && alike[0] !== undefined) return alike[0];
+  const place = placeOfName(names, wanted);
+  if (place !== undefined) return place;
   const list = names.map((name) => `"${name}"`).join(', ');
   throw validationError(`The workbook has no sheet "${wanted}". Its sheets are ${list}.`, {
     reason: 'unknown_sheet',

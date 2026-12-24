@@ -17,7 +17,7 @@ import {
   supplFolder,
 } from '../../helpers/geo-answers.js';
 import { matrixFolder, seriesMatrix, softSamples } from '../../helpers/geo-records.js';
-import { stalled, status, useNcbi } from '../../helpers/ncbi-router.js';
+import { stalled, status, unreadable, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/tool-calls.js';
 
@@ -147,6 +147,7 @@ describe('a public study', () => {
           readable: true,
           sampleCount: 3,
           samplesMissing: [],
+          samplesMissingTotal: 0,
           sizeBytes: gz(fixtureText('matrix/GSE1297_series_matrix.txt')).byteLength,
           url: `${FTP}series/GSE1nnn/GSE1297/matrix/GSE1297_series_matrix.txt.gz`,
         },
@@ -162,6 +163,24 @@ describe('a public study', () => {
       singleCellEvidence: [],
       geo2rUrl: 'https://www.ncbi.nlm.nih.gov/geo/geo2r/?acc=GSE1297',
     });
+  });
+
+  it('gives the span of each attribute whose values are numbers', async () => {
+    serveAlzheimer();
+    const { data, text } = await getStudy({ study: 'GSE1297', value_limit: 1 });
+    const spans = data.samples?.attributes.map(({ key, numeric }) => [key, numeric]);
+    expect(spans).toEqual([
+      ['ref #', { min: 701, max: 720, missing: 0 }],
+      ['group', undefined],
+      ['nft', { min: 12, max: 65.8, missing: 0 }],
+      ['braak', { min: 5, max: 6, missing: 0 }],
+      ['age', { min: 85, max: 101, missing: 0 }],
+      ['mmse', { min: 4, max: 29, missing: 0 }],
+      ['Sex', undefined],
+      ['pmi', { min: 1.35, max: 6.17, missing: 0 }],
+      ['curated:disease state', undefined],
+    ]);
+    expect(text).toContain('numbers from 12 to 65.8, samples marked as having no value: 0');
   });
 
   it('writes the same in text, with what a caller copies character for character', async () => {
@@ -217,6 +236,17 @@ describe('a public study', () => {
     expect((await getStudy({ study: 'GSE900' })).data.notice).toBeUndefined();
   });
 
+  it("gives a platform's organism as GEO has it, also when that is none", async () => {
+    serveSmall();
+    ncbi.eutils(
+      'esummary',
+      {},
+      summaries([summary('GSE900'), summary('GPL1', { taxon: 'synthetic construct' })]),
+    );
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.study?.platforms).toMatchObject([{ organisms: ['synthetic construct'] }]);
+  });
+
   it('lists both organisms, and holds each matrix against the samples of its own platform', async () => {
     serveSmall({
       samples: [
@@ -266,19 +296,65 @@ describe('a public study', () => {
       recordLines: ['!Series_sample_taxid = 9606'],
       withValues: false,
     });
-    serveCounts(ncbi, 'GSE900', ['GSM901'], { raw_counts: [['7157', 2796]] });
-    const { data } = await getStudy({ study: 'GSE900' });
+    serveCounts(ncbi, 'GSE900', ['GSM901', 'GSM902'], { raw_counts: [['7157', 2796, 3]] });
+    const { data, text } = await getStudy({ study: 'GSE900' });
     expect(data.data?.standardMatrices).toMatchObject([
       {
         source: 'ncbi_counts',
         valueTypes: ['raw_count'],
         hasValues: true,
-        sampleCount: 1,
-        samplesMissing: ['GSM902', 'GSM903'],
+        sampleCount: 2,
+        samplesMissingTotal: 1,
       },
-      { source: 'series_matrix', valueTypes: [], hasValues: false, sampleCount: 3 },
+      { source: 'series_matrix', hasValues: false, sampleCount: 3, samplesMissing: [] },
     ]);
-    expect(data.notice).toBe("NCBI's count matrix leaves out 2 samples.");
+    expect(data.data?.samplesWithoutCounts).toEqual(['GSM903']);
+    expect(data.data).not.toHaveProperty('samplesWithCounts');
+    expect(text).toContain("- Samples NCBI's counts leave out: GSM903");
+    expect(data.notice).toBe("NCBI's count matrix leaves out 1 sample.");
+  });
+
+  it('names the few samples of a study that have counts, once for all count files', async () => {
+    const samples = Array.from({ length: 40 }, (_, n) => ({
+      gsm: `GSM${901 + n}`,
+      characteristics: [`dose: ${n}`],
+    }));
+    serveSmall({ samples, recordLines: ['!Series_sample_taxid = 9606'], withValues: false });
+    const rows = [['7157', 1, 2]] as const;
+    serveCounts(ncbi, 'GSE900', ['GSM930', 'GSM905'], {
+      norm_counts_TPM: rows,
+      norm_counts_FPKM: rows,
+      raw_counts: rows,
+    });
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    const matrices = data.data?.standardMatrices ?? [];
+    expect(matrices.map(({ samplesMissingTotal }) => samplesMissingTotal)).toEqual([38, 38, 38, 0]);
+    for (const matrix of matrices.slice(0, 3)) expect(matrix).not.toHaveProperty('samplesMissing');
+    expect(data.data?.samplesWithCounts).toEqual(['GSM905', 'GSM930']);
+    expect(data.data).not.toHaveProperty('samplesWithoutCounts');
+    expect(JSON.stringify(data)).not.toContain('GSM901');
+    expect(text).toContain("- Samples in NCBI's counts: GSM905, GSM930");
+    expect(text).not.toContain('GSM901');
+    expect(data.notice).toBe("NCBI's count matrix leaves out 38 samples.");
+  });
+
+  it('does not say which samples have counts for a count file that could not be read', async () => {
+    serveSmall({ recordLines: ['!Series_sample_taxid = 9606'], withValues: false });
+    const rows = [['7157', 1]] as const;
+    serveCounts(ncbi, 'GSE900', ['GSM901'], {
+      norm_counts_TPM: rows,
+      norm_counts_FPKM: rows,
+      raw_counts: rows,
+    });
+    ncbi.file(countPath('GSE900', 'norm_counts_FPKM'), unreadable(400));
+    const { data } = await getStudy({ study: 'GSE900' });
+    const counted = data.data?.standardMatrices?.slice(0, 2);
+    expect(counted).toMatchObject([{ samplesMissingTotal: 1 }, { samplesMissingTotal: 1 }]);
+    expect(data.data).not.toHaveProperty('samplesWithCounts');
+    expect(data.data).not.toHaveProperty('samplesWithoutCounts');
+    expect(data.gaps.map(({ part }) => part)).toEqual([
+      'NCBI counts: GSE900_norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz',
+    ]);
   });
 });
 
@@ -310,6 +386,125 @@ describe('a SuperSeries', () => {
     const { data } = await getStudy({ study: 'GSE900' });
     expect(data.study).toMatchObject({ subSeriesOf: ['GSE901'], superSeriesOf: [] });
     expect(data.notice).toBeUndefined();
+  });
+});
+
+describe('a study that reanalyzes others, or is reanalyzed', () => {
+  const relation = (text: string) => `!Series_relation = ${text}`;
+
+  it('lists every relation of the record in one field, on both surfaces', async () => {
+    const others = [
+      'Affiliated with: GSE294402',
+      'SRA: https://www.ncbi.nlm.nih.gov/sra?term=SRX212177',
+      'ArrayExpress: http://www.ebi.ac.uk/arrayexpress/experiments/E-MTAB-1585',
+    ];
+    serveSmall({
+      recordLines: [
+        ...['Reanalysis of: GSE7', 'Reanalysis of: GSM70', 'Reanalyzed by: GSE905'].map(relation),
+        ...['Reanalyzed by: GSM95', ...others].map(relation),
+      ],
+    });
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.study).toMatchObject({
+      superSeriesOf: [],
+      subSeriesOf: [],
+      reanalysisOf: ['GSE7', 'GSM70'],
+      reanalyzedBy: ['GSE905', 'GSM95'],
+      otherRelations: others,
+    });
+    expect(data.study).not.toHaveProperty('sraStudy');
+    expect(text).toContain('- Reanalysis of: GSE7, GSM70');
+    expect(text).toContain('- Reanalyzed by: GSE905, GSM95');
+    expect(text).toContain(
+      '**Other relations**, as the record writes them\n\n- Affiliated with: GSE294402',
+    );
+    expect(data.notice).toBeUndefined();
+  });
+
+  // GSE118579 reanalyzes 5,972 samples.
+  it('lists them all, however many there are', async () => {
+    const used = Array.from({ length: 5972 }, (_, n) => `GSM${100_000 + n}`);
+    serveSmall({ recordLines: used.map((gsm) => relation(`Reanalysis of: ${gsm}`)) });
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.study?.reanalysisOf).toEqual(used);
+    expect(text).toContain('GSM105970, GSM105971\n');
+  });
+
+  it('says that there are none when the record has none', async () => {
+    serveSmall();
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.study).toMatchObject({ reanalysisOf: [], reanalyzedBy: [], otherRelations: [] });
+    for (const name of ['Reanalysis of', 'Reanalyzed by', 'Other relations']) {
+      expect(text).toContain(`- ${name}: none`);
+    }
+  });
+
+  it('reads them from the matrix file while the record viewer is down', async () => {
+    serveSmall({ matrixLines: ['!Series_relation\t"Reanalyzed by: GSE905"'] });
+    ncbi.viewer({}, [status(503)]);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.study?.reanalyzedBy).toEqual(['GSE905']);
+    expect(data.gaps.map(({ part }) => part)).toContain('study record');
+  });
+});
+
+describe('a study that lists no samples', () => {
+  /** GSE900 without samples, and what the viewer sends when asked for them: nothing. */
+  function serveNone(relations: string[], files: string[] = []): void {
+    const recordLines = relations.map((relation) => `!Series_relation = ${relation}`);
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], recordLines });
+    if (files.length > 0) {
+      ncbi.directory(
+        supplFolder('GSE900'),
+        files.map((name) => ({ name, size: '230' })),
+      );
+    }
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900', { n_samples: '' })]));
+  }
+
+  it('says so, without a gap, and names the data it reanalyzes', async () => {
+    serveNone(['Reanalysis of: GSE307589'], ['GSE900_values.txt.gz']);
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.gaps).toEqual([]);
+    expect(data.study).toMatchObject({ sampleCount: 0, reanalysisOf: ['GSE307589'] });
+    expect(data.samples).toEqual({ count: 0, twoChannel: false, attributes: [], library: [] });
+    expect(data.notice).toBe(
+      'GSE900 lists no samples of its own. It reanalyzes the data of GSE307589, which ncbigeo_get_samples reads. No standard matrix of this study has values. Read submitterTables with ncbigeo_read_file.',
+    );
+    expect(text).toContain('- Samples listed: 0');
+    expect(text).toContain('- Samples read: 0');
+    expect(ncbi.requests('viewer').map(({ params }) => params.targ)).toEqual(['self']);
+  });
+
+  it('points to nothing when it has neither tables nor links', async () => {
+    serveNone([]);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.notice).toBe(
+      'GSE900 lists no samples of its own. No standard matrix of this study has values. The study has no table to read either. ncbigeo_list_files lists every file.',
+    );
+  });
+
+  // The parts of such a SuperSeries list no samples either, so it repeats none and they have no matrix.
+  it('is not said to repeat samples when it is a SuperSeries', async () => {
+    serveNone(['SuperSeries of: GSE901', 'SuperSeries of: GSE902']);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.notice).toBe(
+      "GSE900 lists no samples of its own. No standard matrix of this study has values. The study's parts may have a table to read: GSE901, GSE902.",
+    );
+  });
+
+  it('is not what a study is whose samples the viewer does not send', async () => {
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], listed: ['GSM901'] });
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900')]));
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data).not.toHaveProperty('samples');
+    expect(data.notice).not.toContain('no samples');
+    expect(data.gaps).toEqual([
+      {
+        part: 'samples',
+        reason: "NCBI's record viewer sent an answer this server does not recognize.",
+      },
+    ]);
   });
 });
 
@@ -473,6 +668,24 @@ describe('what a study has to read', () => {
     );
   });
 
+  it('says that MTX matrices have to be downloaded, whatever lists lie beside them', async () => {
+    serveSmall({ withValues: false });
+    const list = [
+      FILE_LIST_HEADER,
+      'Archive\tGSE900_RAW.tar\t12/24/2014 05:49:17\t900\tTAR',
+      'File\tGSM901_barcodes.tsv.gz\t12/24/2014 05:49:17\t400\tTSV',
+      'File\tGSM901_features.tsv.gz\t12/24/2014 05:49:17\t400\tTSV',
+      'File\tGSM901_matrix.mtx.gz\t12/24/2014 05:49:17\t400\tMTX',
+    ];
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_RAW.tar', size: '900' }]);
+    ncbi.file(`${supplFolder('GSE900')}filelist.txt`, `${list.join('\n')}\n`);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.data?.sampleFiles).toEqual({ count: 3, totalBytes: 1200 });
+    expect(data.notice).toBe(
+      `${NO_MATRIX} It has cell-by-gene matrices (MTX), which this server does not read: download them from the URLs that ncbigeo_list_files gives with level: sample.`,
+    );
+  });
+
   it('says that there is no table either when a study has none', async () => {
     serveSmall({ withValues: false });
     const { data } = await getStudy({ study: 'GSE900' });
@@ -502,6 +715,80 @@ describe('what a study has to read', () => {
     expect(text).toContain('**Submitter tables**: showing 25 of 27.');
     expect(rows('GSE900_t25.csv.gz')).toHaveLength(1);
     expect(rows('GSE900_t26.csv.gz')).toHaveLength(0);
+  });
+
+  // As in GSE348358, with 16 lists before its only table.
+  it('does not list what labels an MTX matrix as a table, nor count it', async () => {
+    serveSmall({ withValues: false });
+    const sets = Array.from({ length: 13 }, (_, n) => `GSE900_GSM${8_124_395 + n}_BAPN`);
+    const names = [
+      ...sets.flatMap((set) => [
+        `${set}_barcodes.tsv.gz`,
+        `${set}_features.tsv.gz`,
+        `${set}_matrix.mtx.gz`,
+      ]),
+      'GSE900_differential_genes.csv.gz',
+      'GSE900_reanalysis_samples.xlsx',
+    ];
+    ncbi.directory(
+      supplFolder('GSE900'),
+      names.map((name) => ({ name })),
+    );
+    const { data, rows } = await getStudy({ study: 'GSE900' });
+    expect(data.data?.submitterTables?.map(({ name }) => name)).toEqual([
+      'GSE900_differential_genes.csv.gz',
+      'GSE900_reanalysis_samples.xlsx',
+    ]);
+    expect(data.data?.submitterTablesTotal).toBe(2);
+    expect(data.notice).toBe(`${NO_MATRIX} Read submitterTables with ncbigeo_read_file.`);
+    // They are still counted among the files.
+    const counts = data.data?.filesByType?.map(({ type, count }) => `${count} ${type}`);
+    expect(counts?.toSorted()).toEqual(['1 CSV', '1 XLSX', '13 MTX', '26 TSV']);
+    expect(rows('GSE900_GSM8124395_BAPN_barcodes.tsv.gz')).toHaveLength(0);
+  });
+
+  it('has no table to send the caller to when all text files label MTX matrices', async () => {
+    serveSmall({ withValues: false });
+    ncbi.directory(supplFolder('GSE900'), [
+      { name: 'GSE900_barcodes.tsv.gz' },
+      { name: 'GSE900_genes.tsv.gz' },
+      { name: 'GSE900_matrix.mtx.gz' },
+    ]);
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.data).toMatchObject({ submitterTables: [], submitterTablesTotal: 0 });
+    expect(text).toContain('**Submitter tables**: showing 0 of 0.');
+    expect(data.notice).toBe(
+      `${NO_MATRIX} It has cell-by-gene matrices (MTX), which this server does not read: download them from the URLs that ncbigeo_list_files gives with level: study.`,
+    );
+  });
+
+  it('says the same of MTX matrices with nothing beside them', async () => {
+    serveSmall({ withValues: false });
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_matrix.mtx.gz' }]);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.data).toMatchObject({ submitterTables: [], submitterTablesTotal: 0 });
+    expect(data.notice).toContain('It has cell-by-gene matrices (MTX)');
+  });
+
+  // As in GSE270205 and GSE302421.
+  it('knows the one list of genes for the matrices in the raw archive', async () => {
+    serveSmall({ withValues: false });
+    ncbi.directory(supplFolder('GSE900'), [
+      { name: 'GSE900_RAW.tar', size: '900' },
+      { name: 'GSE900_genes.tsv.gz' },
+      { name: 'GSE900_bulk_counts.txt.gz' },
+    ]);
+    const list = [
+      FILE_LIST_HEADER,
+      'Archive\tGSE900_RAW.tar\t12/24/2014 05:49:17\t900\tTAR',
+      'File\tGSM901_WT_barcodes.tsv.gz\t12/24/2014 05:49:17\t400\tTSV',
+      'File\tGSM901_WT_matrix.mtx.gz\t12/24/2014 05:49:17\t400\tMTX',
+    ];
+    ncbi.file(`${supplFolder('GSE900')}filelist.txt`, `${list.join('\n')}\n`);
+    const { data } = await getStudy({ study: 'GSE900' });
+    expect(data.data?.submitterTables?.map(({ name }) => name)).toEqual([
+      'GSE900_bulk_counts.txt.gz',
+    ]);
   });
 
   it('quotes what points to single cells', async () => {
@@ -696,7 +983,7 @@ describe('a host that does not answer', () => {
     const { data } = await clock.settle(answer);
     expect(data.samples?.count).toBe(2);
     expect(data.gaps.every(({ part }) => part !== 'samples')).toBe(true);
-    expect(data.gaps[0]?.reason).toContain('ran out of time');
+    expect(data.gaps[0]?.reason).toContain('longer than the time this call keeps for it');
   });
 
   it('is left behind in time for the rest of the answer when it stalls', async () => {

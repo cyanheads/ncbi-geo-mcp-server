@@ -44,11 +44,31 @@ const studyField = z
           .describe('One platform.'),
       )
       .describe('Arrays or sequencers used.'),
-    sampleCount: z.number().int().describe('Samples the study lists.'),
+    sampleCount: z
+      .number()
+      .int()
+      .describe(
+        'Samples the study lists. 0 when it has none of its own, as when it reanalyzes the data of others: see reanalysisOf.',
+      ),
     superSeriesOf: z
       .array(z.string())
       .describe('Studies this SuperSeries is made of. Empty for any other study.'),
     subSeriesOf: z.array(z.string()).describe('SuperSeries this study is part of.'),
+    reanalysisOf: z
+      .array(z.string())
+      .describe(
+        'Every study (GSE) and sample (GSM) whose data this study analyzes again. Pass the samples to samples of ncbigeo_get_samples, which reads 500 in one call and returns the rest in deferred.',
+      ),
+    reanalyzedBy: z
+      .array(z.string())
+      .describe(
+        'Every study (GSE) and sample (GSM) that analyzes data of this study again, and so repeats it.',
+      ),
+    otherRelations: z
+      .array(z.string())
+      .describe(
+        'Every other relation in the record, as written there, such as Affiliated with: GSE294402. Links that bioproject and sraStudy hold are left out.',
+      ),
     bioproject: z.string().optional().describe('BioProject accession.'),
     sraStudy: z.string().optional().describe('SRA study accession, for the raw reads.'),
   })
@@ -56,7 +76,10 @@ const studyField = z
 
 const samplesField = z
   .object({
-    count: z.number().int().describe('Samples that were read.'),
+    count: z
+      .number()
+      .int()
+      .describe('Samples that were read. 0 when the study lists none of its own.'),
     twoChannel: z
       .boolean()
       .describe(
@@ -105,7 +128,14 @@ const standardMatrixField = z
       .array(z.string())
       .optional()
       .describe(
-        "Samples the file leaves out: of the whole study for NCBI's counts, of the platform for a Series Matrix.",
+        "Samples of its platform that a Series Matrix leaves out. For NCBI's counts see samplesWithCounts and samplesWithoutCounts.",
+      ),
+    samplesMissingTotal: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        "How many samples the file leaves out: of the whole study for NCBI's counts, of its platform for a Series Matrix. Absent when that is not known.",
       ),
     sizeBytes: z.number().int().optional().describe('Size in bytes, compressed.'),
     url: z.string().describe('Download URL.'),
@@ -120,11 +150,23 @@ const dataField = z
       .describe(
         'Files that ncbigeo_get_expression reads when readable is true. Absent when they could not be looked for.',
       ),
+    samplesWithCounts: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Every sample (GSM) in NCBI's count files, when they leave out more samples than they hold. samplesWithoutCounts is there instead when they do not.",
+      ),
+    samplesWithoutCounts: z
+      .array(z.string())
+      .optional()
+      .describe(
+        "Every sample (GSM) that NCBI's count files leave out, when those are not more than the ones they hold. Both lists are absent when no sample is left out, and when a count file could not be read or holds other samples than the rest: samplesMissingTotal of each file still counts what it leaves out.",
+      ),
     submitterTables: z
       .array(remoteFileField)
       .optional()
       .describe(
-        "The submitter's study-level tables, at most 25. Pass a name to ncbigeo_read_file. Absent when they could not be listed.",
+        "The submitter's study-level tables, at most 25. Pass a name to ncbigeo_read_file. The lists of barcodes and genes that label an MTX matrix are not among them: ncbigeo_list_files has those. Absent when they could not be listed.",
       ),
     submitterTablesTotal: z
       .number()
@@ -174,7 +216,7 @@ export const studyOutput = z.object({
         .describe('One study.'),
     )
     .optional()
-    .describe('The studies a sample belongs to, for several_studies.'),
+    .describe('The studies a sample or DataSet belongs to, for several_studies.'),
   study: studyField.optional(),
   samples: samplesField.optional(),
   data: dataField.optional(),

@@ -48,7 +48,7 @@ export function sampleSheetStage(
     parts: (selection) => [
       {
         name: samplesTable(study, selectionHash(selection)),
-        description: `One row per ${which}${study ? ` of ${study}` : ''}. Attribute columns are text.`,
+        description: `One row per ${which}${study ? ` of ${study}` : ''}. Attribute columns are text as the submitter wrote it, letter case and accents included. TRY_CAST(column AS DOUBLE) gives a number, or NULL for a value such as 56 years.`,
         schema: schemaOf('VARCHAR', [
           ...fixedSampleColumns(sheet.twoChannel),
           ...attributes.map(({ column }) => column),

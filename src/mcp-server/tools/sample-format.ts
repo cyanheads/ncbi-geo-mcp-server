@@ -5,6 +5,7 @@
 
 import { fileLink } from './file-link.js';
 import type { SampleRow, SamplesOutput } from './sample-rows.js';
+import { renderRuns, runsCell } from './sample-runs.js';
 import {
   blocks,
   type Cell,
@@ -71,6 +72,7 @@ export function renderSamples(output: SamplesOutput): string {
     ].join('\n'),
     renderPage('matched samples', { total: matched, shown: samples.length, offset, nextOffset }),
     renderRows(output),
+    renderRuns(samples),
     renderProtocols(samples),
     ...(dataProcessing ?? []).map((note, place) =>
       blocks(`Data processing note ${place + 1}`, renderDataProcessing([note])),
@@ -175,6 +177,7 @@ function columnsOf({ attributes, dataProcessing = [], samples, twoChannel }: Sam
       value: ({ files }) => files && (files.map(fileLink).join('<br>') || NONE),
     },
     { header: 'SRA experiment', value: ({ identifiers }) => encoded(identifiers?.srx) },
+    { header: 'SRA runs', value: runsCell },
     { header: 'BioSample', value: ({ identifiers }) => encoded(identifiers?.biosample) },
     {
       header: 'Relations',

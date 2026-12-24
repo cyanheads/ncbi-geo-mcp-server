@@ -6,6 +6,7 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import type { AttributeKey, Sample } from '@/services/ncbi/types.js';
 import { attributeValuesField } from './sample-groups.js';
+import { runsField } from './sample-runs.js';
 import {
   attributeSummaryWithColumnField,
   dataProcessingField,
@@ -43,7 +44,9 @@ const sampleRow = z
       .describe(
         'One entry, or two for a two-channel array; GEO does not mark which is the reference.',
       ),
-    attributes: attributeValuesField.describe('Every attribute it has a value for.'),
+    attributes: attributeValuesField.describe(
+      'Every attribute it has a value for. When the call names attributes, only those.',
+    ),
     library: z
       .object({
         strategy: z.string().optional().describe('Strategy, such as RNA-Seq or ATAC-seq.'),
@@ -75,7 +78,13 @@ const sampleRow = z
     files: z.array(z.string()).optional().describe('URLs of its own files. With include: files.'),
     identifiers: z
       .object({
-        srx: z.string().optional().describe('SRA experiment, for the raw reads.'),
+        srx: z
+          .string()
+          .optional()
+          .describe(
+            'SRA experiment (SRX). A few samples have a second one, which is in relations.',
+          ),
+        runs: runsField,
         biosample: z.string().optional().describe('BioSample accession.'),
         relations: z
           .array(z.string())
@@ -103,7 +112,9 @@ export const samplesOutput = z.object({
   samples: z.array(sampleRow).describe('This page of the matched samples.'),
   attributes: z
     .array(attributeSummaryWithColumnField)
-    .describe('How each attribute is spread over all matched samples, not only this page.'),
+    .describe(
+      'How each attribute is spread over all matched samples, not only this page. When the call names attributes, only those.',
+    ),
   dataProcessing: dataProcessingField
     .optional()
     .describe(
@@ -151,7 +162,7 @@ export const samplesOutput = z.object({
 
 export type SamplesOutput = z.infer<typeof samplesOutput>;
 
-/** A row with the parts asked for. `attributes` are the sheet's, for their order. */
+/** A row with the parts asked for, and its values of `attributes`, in their order. */
 export function toRow(
   sample: Sample,
   attributes: readonly AttributeKey[],

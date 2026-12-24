@@ -255,7 +255,7 @@ describe('a gene without a row', () => {
     expect(data.columns[0]).toMatchObject({ role: 'identifier', idType: 'other' });
     expect(data.geneMatches).toEqual([{ input: 'TP53', status: 'not_searchable', rows: 0 }]);
     expect(data.notice).toContain(
-      'Whether the file has TP53 is not known. Use contains with an identifier as the file writes it.',
+      'Whether the file has TP53 is not known. Column row_id holds identifiers such as AMEX60DD000001. Use contains with one of them.',
     );
   });
 
@@ -264,6 +264,17 @@ describe('a gene without a row', () => {
     serveGeneNames(ncbi, ['MIR4713'], [ONLY_NCBI]);
     const { data } = await readFile({ genes: ['MIR4713'] });
     expect(data.geneMatches).toMatchObject([{ status: 'not_searchable' }]);
+    expect(data.notice).toBe(
+      'Whether the file has MIR4713 is not known. Column id holds identifiers such as ENSG00000141736.2. Use contains with one of them.',
+    );
+  });
+
+  it('comes with an identifier to look for even when another gene has a row', async () => {
+    serveTable(byEnsembl);
+    serveGeneNames(ncbi, ['TP53', 'MIR4713'], [TP53, ONLY_NCBI]);
+    const { data } = await readFile({ genes: ['TP53', 'MIR4713'] });
+    expect(data.matchedRows).toBe(1);
+    expect(data.notice).toContain('MIR4713 is not known. Column id holds identifiers such as');
   });
 
   it('is told from a name that NCBI does not know either', async () => {

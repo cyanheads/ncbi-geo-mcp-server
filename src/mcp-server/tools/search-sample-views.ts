@@ -15,6 +15,7 @@ import {
 import { accessionUrl } from '@/services/ncbi/accession.js';
 import type { EntrezSummary } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
+import { listNoSamples, studiesWithoutSamples } from './no-samples.js';
 import type { Notices } from './notices.js';
 import { addMixedStudies, addSearchNotices, addUnsummarized } from './search-notices.js';
 import { readStudySummaries, studyFields, toStudyFields } from './search-output.js';
@@ -55,7 +56,12 @@ const sampleRow = z
     studies: z.array(z.string()).describe('Studies (GSE) that hold the sample.'),
     releaseDate: z.string().optional().describe('Release date, YYYY-MM-DD.'),
     fileTypes: z.array(z.string()).describe('Extensions of the files deposited with the sample.'),
-    srx: z.string().optional().describe('SRA experiment that holds its reads.'),
+    srx: z
+      .string()
+      .optional()
+      .describe(
+        'SRA experiment (SRX). ncbigeo_get_samples with include: identifiers lists its runs (SRR), which hold the raw reads, and a second experiment where there is one.',
+      ),
     url: z.string().describe("The sample's page on GEO."),
   })
   .describe('One sample.');
@@ -182,10 +188,19 @@ export function withoutStudies(
 }
 
 function addSampleNotices(
-  { filters, notices, query, studyType }: SampleSearch,
+  { filters, notices, query, scope, studyType }: SampleSearch,
   misses: Misses,
   total: number,
 ): void {
+  const { studies = [] } = filters;
+  // With a study type, the search for studies is the one that counts what each accession holds.
+  const { counts } = scope ? readMisses(scope.search.query, scope.search.answer) : misses;
+  const empty = studiesWithoutSamples(studies, counts);
+  if (empty.length > 0) {
+    notices.add(`${listNoSamples(empty)} ncbigeo_get_study shows what is there instead.`);
+    // Whatever the other filters are, nothing can match.
+    if (empty.length === studies.length) return;
+  }
   addSearchNotices(notices, {
     kind: 'sample',
     filters,

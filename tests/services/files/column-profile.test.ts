@@ -176,6 +176,7 @@ describe('the identifier', () => {
     'gene_short_name',
     'SYMBOL',
     'external_gene_name',
+    'Associated Gene Name',
     'gene',
     'HGNC.symbol',
   ])('is a symbol under a name for one, wherever it stands: %s', (name) => {
@@ -221,6 +222,10 @@ describe('a statistic', () => {
     'log2FoldChange',
     'log2 Fold Change',
     'logFC',
+    // The tables of GSE266177 have these two.
+    'log2fc',
+    'fc',
+    'Log2 FC (KO/WT)',
     'Fold_Change',
     'P.Value',
     'pval_KO',
@@ -239,6 +244,8 @@ describe('a statistic', () => {
   it('is not a column of text, nor one with the word inside its name', () => {
     expect(second('padj', 'a', 'b')).toMatchObject({ role: 'text' });
     expect(second('WT_padj_rank', '1', '2')).toMatchObject({ role: 'number' });
+    // A sample of the frontal cortex.
+    expect(second('S1_FC', '1', '2')).toMatchObject({ role: 'number' });
   });
 });
 
@@ -249,6 +256,7 @@ describe('a first column of numbers', () => {
       type: 'number',
       role: 'identifier',
       idType: 'other',
+      examples: ['1', '2'],
       missing: 0,
     });
   });
@@ -280,6 +288,46 @@ describe('a name this server made of a repeated header', () => {
       ['Detection Pval_2', 'statistic'],
       ['gene_id_2', 'identifier'],
     ]);
+  });
+});
+
+describe('the examples of an identifier', () => {
+  it('are its first three different cells, as written', () => {
+    expect(profileOf('', null, ' AMEX1 ', 'AMEX2', 'AMEX2', 'AMEX3', 'AMEX4').examples).toEqual([
+      ' AMEX1 ',
+      'AMEX2',
+      'AMEX3',
+    ]);
+    // Numbers of a text file and of a workbook.
+    expect(profileOf('7157', 672, '1').examples).toEqual(['7157', '672', '1']);
+    const long = 'NM_000546 // TP53 '.repeat(200);
+    expect(profileOf(long).examples).toEqual([long]);
+  });
+
+  it('leave out missing values, dates, and the smaller of numbers and text', () => {
+    expect(profileOf('NA', '-', '1-Mar', '40238', 'TP53', 'MDM2').examples).toEqual([
+      'TP53',
+      'MDM2',
+    ]);
+    expect(profileOf('unknown', '7157', '40238').examples).toEqual(['7157', '40238']);
+    expect(profileOf('NA', '').examples).toEqual([]);
+  });
+
+  it('leave out rows that count reads given to no gene', () => {
+    const profile = new ColumnProfile();
+    for (const name of ['N_unmapped', 'N_noFeature']) profile.add(name, false);
+    profile.add('ENSG00000141510');
+    expect(profile.examples).toEqual(['ENSG00000141510']);
+  });
+
+  it('stand on identifier columns alone', () => {
+    const columns = describeTable({ Gene: ['TP53', 'MDM2'], note: ['a', 'b'], S1: ['1', '2'] });
+    expect(columns.map(({ examples }) => examples)).toEqual([
+      ['TP53', 'MDM2'],
+      undefined,
+      undefined,
+    ]);
+    expect(describeTable({ Gene: ['', ''], S1: ['1', '2'] })[0]).not.toHaveProperty('examples');
   });
 });
 

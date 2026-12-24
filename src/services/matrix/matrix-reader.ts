@@ -20,6 +20,9 @@ export const TABLE_END = '!series_matrix_table_end';
 /** Whether a line of the table has neither an ID nor a value. */
 export const isBlankRow = (line: string) => /^[\t"]*$/.test(line);
 
+/** The ID of a row of the table, which its line starts with. */
+export const rowIdOf = (line: string) => unquoted(line.slice(0, cellEnd(line, 0)));
+
 const QUOTE = 34;
 const PLUS = 43;
 const MINUS = 45;
@@ -101,10 +104,9 @@ function readRow(
   { source, sampleIds }: Pick<MatrixRef, 'source' | 'sampleIds'>,
   rowNumber: number,
 ): MatrixRow {
-  const idEnd = cellEnd(line, 0);
-  const featureId = unquoted(line.slice(0, idEnd));
+  const featureId = rowIdOf(line);
   const values = new Array<number | null>(sampleIds.length).fill(null);
-  let start = idEnd + 1;
+  let start = cellEnd(line, 0) + 1;
   let column = 0;
   for (; start <= line.length && column < positions.length; column++) {
     const end = cellEnd(line, start);

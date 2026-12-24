@@ -231,6 +231,7 @@ async function locateSeries(study: string, ctx: Context): Promise<Located & { ta
         url,
         ...(fileDate && { fileDate }),
         ...(compressedBytes !== undefined && { compressedBytes }),
+        ...(header.firstRowIds && { firstRowIds: header.firstRowIds }),
         rowCount,
         sampleIds,
       };
@@ -241,9 +242,15 @@ async function locateSeries(study: string, ctx: Context): Promise<Located & { ta
 }
 
 /**
+ * What GEO calls the organism of designed sequences, such as an array of the microRNAs of several species, by name
+ * and by taxonomy ID. NCBI has no genes for it.
+ */
+const DESIGNED_SEQUENCES: ReadonlySet<string> = new Set(['synthetic construct', '32630']);
+
+/**
  * Each platform's own organisms, from its Entrez summary. A matrix header lists those of every platform in the
  * study, so it stands in for a missing summary only when it names one; it gives a taxonomy ID, which the gene
- * service takes as well as a name.
+ * service takes as well as a name. The samples' organisms take the place of designed sequences.
  */
 async function platformOrganisms(
   headers: MatrixHeader[],
@@ -266,6 +273,16 @@ async function platformOrganisms(
     if (named.length > 0) byPlatform.set(platform, [...named]);
     else if (taxId !== undefined && others.length === 0) byPlatform.set(platform, [String(taxId)]);
     else if (summaries) gaps.push({ part, reason: `NCBI has no organism for ${platform}.` });
+  }
+  for (const [platform, own] of byPlatform) {
+    if (!own.some((organism) => DESIGNED_SEQUENCES.has(organism))) continue;
+    const ofSamples = headers
+      .filter((header) => header.platform === platform)
+      .flatMap(({ sampleOrganisms }) => sampleOrganisms);
+    const withGenes = [own, [...new Set(ofSamples)]]
+      .map((organisms) => organisms.filter((organism) => !DESIGNED_SEQUENCES.has(organism)))
+      .find((organisms) => organisms.length > 0);
+    if (withGenes) byPlatform.set(platform, withGenes);
   }
   return { byPlatform, gaps };
 }

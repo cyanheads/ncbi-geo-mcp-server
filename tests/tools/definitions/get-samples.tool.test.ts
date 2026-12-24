@@ -10,10 +10,17 @@ import { useCanvas } from '../../helpers/canvas.js';
 import { testContext } from '../../helpers/context.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
-import { type StudySpec, serveStudy, summaries, summary } from '../../helpers/geo-answers.js';
+import {
+  type StudySpec,
+  serveStudy,
+  summaries,
+  summary,
+  supplFolder,
+} from '../../helpers/geo-answers.js';
 import { matrixFolder, type SampleSpec, softStudy } from '../../helpers/geo-records.js';
 import { stalled, status, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
+import { runTables } from '../../helpers/sra-answers.js';
 import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/tool-calls.js';
 
 const clock = useFakeClock();
@@ -176,6 +183,8 @@ describe('the sheet of a study', () => {
 
   it('adds each part that include names', async () => {
     serveFixture('GSE272731');
+    const known = { SRX25403916: ['SRR1'], SRX25403917: ['SRR2'], SRX25403918: ['SRR3'] };
+    ncbi.eutils('efetch', { db: 'sra' }, [runTables(known)]);
     const { data, text } = await getSamples({
       study: 'GSE272731',
       include: ['protocols', 'processing', 'files', 'identifiers'],
@@ -193,6 +202,7 @@ describe('the sheet of a study', () => {
       srx: 'SRX25403916',
       biosample: 'SAMN42720882',
       relations: [],
+      runs: [{ srr: 'SRR1', spots: 1000, bases: 150_000, layout: 'PAIRED', sizeMb: 12 }],
     });
     expect(data.dataProcessing).toEqual([{ lines: sample?.processing, sampleCount: 3 }]);
     expect(text).toContain('**extract protocol, channel 1**, every sample shown');
@@ -330,6 +340,80 @@ describe('filters', () => {
     expect(gsmsOf((await getSamples({ study: 'GSE900', contains })).data)).toEqual(expected);
   });
 
+  it('find a word with or without its accent, and return it as written', async () => {
+    serveFour({
+      samples: [
+        { gsm: 'GSM901', title: 'CD4 naïve', characteristics: ['état: naïve'] },
+        { gsm: 'GSM902', title: 'CD4 NAIVE', characteristics: ['état: Naive'] },
+        { gsm: 'GSM903', title: 'CD4 memory', characteristics: ['état: memory'] },
+      ],
+    });
+    for (const word of ['naive', 'naïve'.normalize('NFD')]) {
+      const heard = await getSamples({ study: 'GSE900', contains: word });
+      expect(gsmsOf(heard.data), word).toEqual(['GSM901', 'GSM902']);
+      const valued = await getSamples({
+        study: 'GSE900',
+        where: [{ attribute: 'etat', values: [word] }],
+      });
+      expect(gsmsOf(valued.data), word).toEqual(['GSM901', 'GSM902']);
+      expect(valued.data.attributes).toMatchObject([
+        { key: 'état', values: [{ value: 'naïve' }, { value: 'Naive' }] },
+      ]);
+    }
+  });
+
+  it('narrow the span of an attribute with a unit to the samples they keep', async () => {
+    const ages = ['65 years', '1 year', 'unknown', '80 years'];
+    serveFour({
+      samples: four.map((sample, n) => ({
+        ...sample,
+        characteristics: [...(sample.characteristics ?? []), `age: ${ages[n]}`],
+      })),
+    });
+    const age = { study: 'GSE900', attributes: ['age'] };
+    const whole = await getSamples(age);
+    expect(whole.data.attributes[0]?.numeric).toEqual({
+      min: 1,
+      max: 80,
+      unit: 'years',
+      missing: 1,
+    });
+    expect(whole.text).toContain(
+      'numbers from 1 to 80 years, samples marked as having no value: 1',
+    );
+    const drug = [{ attribute: 'treatment', values: ['drug'] }];
+    const narrowed = await getSamples({ ...age, where: drug });
+    expect(narrowed.data.attributes[0]?.numeric).toMatchObject({ min: 65, max: 65, missing: 1 });
+    const heard = await getSamples({ ...age, contains: 'untreated' });
+    expect(heard.data.attributes[0]?.numeric).toMatchObject({ min: 80, max: 80, missing: 0 });
+  });
+
+  it('match no sample by an invisible character alone', async () => {
+    serveFour();
+    const typed = String.fromCodePoint(0x200b);
+    const { data } = await getSamples({ study: 'GSE900', contains: typed });
+    expect(data).toMatchObject({ matched: 0, samples: [] });
+    expect(data.notice).toContain('No title, source, or description contains');
+  });
+
+  it('ask which of two keys is meant when they differ only in their accents', async () => {
+    serveFour({
+      samples: [{ gsm: 'GSM901', characteristics: ['âge: 5', 'agé: 1'] }, { gsm: 'GSM902' }],
+    });
+    const answer = await getSamples({
+      study: 'GSE900',
+      where: [{ attribute: 'age', values: ['5'] }],
+    });
+    const hint = 'Use one of the keys in the message as it stands there';
+    expectFailure(answer, JsonRpcErrorCode.ValidationError, 'ambiguous_attribute', hint);
+    expect(answer.failure?.message).toBe('"age" can mean "âge" and "agé".');
+    const { data } = await getSamples({
+      study: 'GSE900',
+      where: [{ attribute: 'âge', values: ['5'] }],
+    });
+    expect(data.matched).toBe(1);
+  });
+
   it('name the values there are when no sample has the one asked for', async () => {
     serveFour();
     const { data, text } = await getSamples({
@@ -427,6 +511,119 @@ describe('filters', () => {
     expect(blank).toMatchObject({ data: plain.data, text: plain.text });
     const empty = await getSamples({ study: 'GSE900', samples: [], where: [], include: [] });
     expect(empty.data).toEqual(plain.data);
+  });
+});
+
+describe('the attributes to return', () => {
+  /** The keys of each sample, of the summary, and of the table's columns. */
+  const keysOf = ({ data, text }: Awaited<ReturnType<typeof getSamples>>) => ({
+    samples: data.samples.map(({ attributes }) => attributes.map(({ key }) => key)),
+    summary: data.attributes.map(({ key }) => key),
+    columns: [...(/^\| Sample \| Title \|.*$/m.exec(text)?.[0] ?? '').matchAll(/`([^`]+)`/g)].map(
+      ([, key]) => key,
+    ),
+  });
+
+  it('are those named, in that order and each once, on every part of the answer', async () => {
+    serveAlzheimer();
+    const answer = await getSamples({
+      study: 'GSE1297',
+      attributes: ['nft', ' SEX ', 'curated:disease state', 'NFT', 'ref \\#'],
+    });
+    const named = ['nft', 'Sex', 'curated:disease state', 'ref #'];
+    expect(keysOf(answer)).toEqual({
+      samples: [named, named, named],
+      summary: named,
+      columns: named,
+    });
+    expect(answer.data.samples[1]?.attributes[0]).toEqual({ key: 'nft', value: '65.8' });
+    expect(answer.text).not.toContain('braak');
+    expect(answer.data.notice).toBeUndefined();
+  });
+
+  it('leave a sample that has none of them with an empty list', async () => {
+    serveFour();
+    const { data, rows } = await getSamples({ study: 'GSE900', attributes: ['sex'] });
+    expect(data.samples.map(({ attributes }) => attributes)).toEqual([
+      [{ key: 'sex', value: 'F' }],
+      [{ key: 'sex', value: 'F' }],
+      [{ key: 'sex', value: 'M' }],
+      [],
+    ]);
+    expect(rows('GSM904')).toEqual(['| GSM904 | Liver, untreated |  |']);
+    expect(data.attributes).toMatchObject([{ key: 'sex', samplesWith: 3 }]);
+  });
+
+  it('do not limit what where, contains, and the notices see', async () => {
+    serveFour({
+      samples: four.map((sample) => ({
+        ...sample,
+        characteristics: [...(sample.characteristics ?? []), 'organ: liver'],
+      })),
+    });
+    const { data } = await getSamples({
+      study: 'GSE900',
+      attributes: ['sex'],
+      where: [{ attribute: 'treatment', values: ['drug'] }],
+      contains: 'liver',
+    });
+    expect(gsmsOf(data)).toEqual(['GSM901', 'GSM903']);
+    // All samples share the organ, and other attributes still separate them.
+    const alike = await getSamples({ study: 'GSE900', attributes: ['organ'] });
+    expect(alike.data.attributes).toMatchObject([{ key: 'organ', varies: false }]);
+    expect(alike.data.notice).toBeUndefined();
+    const missed = await getSamples({
+      study: 'GSE900',
+      attributes: ['sex'],
+      where: [{ attribute: 'treatment', values: ['placebo'] }],
+    });
+    expect(missed.data).toMatchObject({ matched: 0, samples: [] });
+    expect(missed.data.notice).toBe(
+      'No sample has treatment = placebo. Its values are "drug", "vehicle", "none".',
+    );
+  });
+
+  it.each([
+    ['an unknown one', ['dose']],
+    ['an unknown one among known ones', ['sex', 'dose', 'treatment']],
+    ['an invisible character', ['sex', String.fromCodePoint(0x200b)]],
+  ])('cannot be %s', async (_what, attributes) => {
+    serveFour();
+    const answer = await getSamples({ study: 'GSE900', attributes });
+    const hint = 'Use an attribute key from the message.';
+    expectFailure(answer, JsonRpcErrorCode.ValidationError, 'unknown_attribute', hint);
+    expect(answer.failure?.message).toContain('Their attributes are "treatment", "sex".');
+  });
+
+  it('are the whole sheet when none is named, or only blanks are', async () => {
+    serveFour();
+    const plain = await getSamples({ study: 'GSE900' });
+    for (const attributes of [[], ['', ' ']]) {
+      const blank = await getSamples({ study: 'GSE900', attributes });
+      expect(blank).toMatchObject({ data: plain.data, text: plain.text });
+    }
+    expect(keysOf(plain).summary).toEqual(['treatment', 'sex']);
+  });
+
+  it('are not checked against samples of which none could be read', async () => {
+    servePage('deleted', 'GSM901');
+    ncbi.eutils('esummary', {}, summaries([]));
+    const { data } = await getSamples({ samples: ['GSM901'], attributes: ['sex'] });
+    expect(data).toMatchObject({
+      sampleCount: 0,
+      attributes: [],
+      unavailable: [{ gsm: 'GSM901', state: 'deleted' }],
+    });
+  });
+
+  it('name their channel in a two-channel study when both have them', async () => {
+    serveTwoChannel();
+    const both = ['ch2:treatment', 'ch1:treatment'];
+    const { data } = await getSamples({ study: 'GSE178748', attributes: both });
+    expect(data.attributes.map(({ key }) => key)).toEqual(both);
+    const bare = await getSamples({ study: 'GSE178748', attributes: ['treatment'] });
+    const hint = 'starting with ch1: or ch2:';
+    expectFailure(bare, JsonRpcErrorCode.ValidationError, 'ambiguous_attribute', hint);
   });
 });
 
@@ -550,6 +747,151 @@ describe('a list of samples', () => {
   });
 });
 
+describe('a study that lists no samples', () => {
+  const NONE = 'GSE900 lists no samples of its own.';
+
+  /** GSE900 without samples: its relations, and the files in its folder. */
+  function serveNone(relations: string[] = [], files: string[] = []): void {
+    const recordLines = relations.map((relation) => `!Series_relation = ${relation}`);
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], recordLines });
+    if (files.length > 0) {
+      ncbi.directory(
+        supplFolder('GSE900'),
+        files.map((name) => ({ name })),
+      );
+    }
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900'), summary('GSM951', { gse: '905' })]));
+  }
+
+  it('says so, with no gap, and names the data it reanalyzes and where its tables are', async () => {
+    serveNone(['Reanalysis of: GSE307589'], ['GSE900_values.txt.gz', 'GSE900_plots.pdf.gz']);
+    const { data, text } = await getSamples({ study: 'GSE900' });
+    expect(data).toEqual({
+      studies: ['GSE900'],
+      sampleCount: 0,
+      matched: 0,
+      twoChannel: false,
+      samples: [],
+      attributes: [],
+      sources: [],
+      unavailable: [],
+      deferred: [],
+      offset: 0,
+      gaps: [],
+      dataNotice: data.dataNotice,
+      notice: `${NONE} It reanalyzes the data of GSE307589, which ncbigeo_get_samples reads. Its tables are in submitterTables of ncbigeo_get_study: read them with ncbigeo_read_file.`,
+    });
+    expect(text).toContain('Samples read: 0. Matched: 0.');
+    expect(ncbi.requests('viewer').map(({ params }) => params.targ)).toEqual(['self']);
+  });
+
+  it.each<[string, Omit<Input, 'study'>]>([
+    ['where', { where: [{ attribute: 'treatment', values: ['drug'] }] }],
+    ['contains', { contains: 'liver' }],
+    ['attributes', { attributes: ['treatment'] }],
+    ['include', { include: ['protocols', 'processing', 'files', 'identifiers'] }],
+    ['an offset past the end', { offset: 50 }],
+    [
+      'every filter at once',
+      { where: [{ attribute: 'sex', values: [] }], contains: 'x', attributes: ['age'], offset: 1 },
+    ],
+  ])('says the same with %s', async (_, input) => {
+    serveNone();
+    const { data } = await getSamples({ study: 'GSE900', ...input });
+    expect(data).toMatchObject({ sampleCount: 0, matched: 0, samples: [], gaps: [], notice: NONE });
+    expect(data).not.toHaveProperty('nextOffset');
+  });
+
+  it('says the same of samples it is asked for, and how to read them', async () => {
+    serveNone(['Reanalysis of: GSM951']);
+    const { data } = await getSamples({
+      study: 'GSE900',
+      samples: ['GSM951'],
+      where: [{ attribute: 'sex', values: ['F'] }],
+    });
+    expect(data).toMatchObject({ sampleCount: 0, matched: 0, gaps: [] });
+    expect(data.unavailable).toEqual([{ gsm: 'GSM951', state: 'not_in_study' }]);
+    expect(data.notice).toBe(
+      `${NONE} It reanalyzes the data of GSM951, which ncbigeo_get_samples reads. Leave study out to read samples of other studies.`,
+    );
+  });
+
+  it('does not offer to read a sample GEO does not show', async () => {
+    serveNone();
+    servePage('not-found', 'GSM961');
+    const { data } = await getSamples({ study: 'GSE900', samples: ['GSM961'] });
+    expect(data.unavailable).toEqual([{ gsm: 'GSM961', state: 'not_found' }]);
+    expect(data.notice).toBe(NONE);
+  });
+
+  const accessions = (kind: 'GSE' | 'GSM', count: number) =>
+    Array.from({ length: count }, (_, n) => `${kind}${100 + n}`);
+
+  it.each([
+    [
+      accessions('GSM', 5),
+      'GSM100, GSM101, GSM102, GSM103, GSM104, which ncbigeo_get_samples reads.',
+    ],
+    [
+      accessions('GSM', 6),
+      '6 samples, which ncbigeo_get_samples reads: ncbigeo_get_study lists them in reanalysisOf.',
+    ],
+    [
+      [...accessions('GSE', 1), ...accessions('GSM', 5)],
+      '1 study and 5 samples, which ncbigeo_get_samples reads: ncbigeo_get_study lists them in reanalysisOf.',
+    ],
+    [
+      accessions('GSE', 6),
+      '6 studies, which ncbigeo_get_samples reads: ncbigeo_get_study lists them in reanalysisOf.',
+    ],
+  ])('names up to five accessions it reanalyzes, and counts more: %j', async (used, said) => {
+    serveNone(used.map((accession) => `Reanalysis of: ${accession}`));
+    const { data } = await getSamples({ study: 'GSE900' });
+    expect(data.notice).toBe(`${NONE} It reanalyzes the data of ${said}`);
+  });
+
+  it('sends the caller to the parts of a SuperSeries', async () => {
+    serveNone(['SuperSeries of: GSE901', 'SuperSeries of: GSE902']);
+    const { data } = await getSamples({ study: 'GSE900' });
+    expect(data.notice).toBe(
+      `${NONE} It is a SuperSeries: open its parts, GSE901, GSE902, with ncbigeo_get_study.`,
+    );
+  });
+
+  it('does not say what files it has when they cannot be listed', async () => {
+    serveNone();
+    ncbi.file(supplFolder('GSE900'), [status(503)]);
+    const { data } = await getSamples({ study: 'GSE900' });
+    expect(data.notice).toBe(`${NONE} Its files could not be listed: try ncbigeo_list_files.`);
+    expect(data.gaps).toEqual([
+      {
+        part: 'supplementary files',
+        reason: "NCBI's file server answered with HTTP status 503.",
+      },
+    ]);
+  });
+
+  it('is not what a study is whose samples the viewer does not send', async () => {
+    serveStudy(ncbi, { gse: 'GSE900', samples: [], listed: ['GSM901'] });
+    ncbi.eutils('esummary', {}, summaries([summary('GSE900')]));
+    const answer = await getSamples({ study: 'GSE900' });
+    expectFailure(answer, JsonRpcErrorCode.ServiceUnavailable, 'upstream_unavailable', RETRY);
+    expect(answer.failure?.data.retryable).toBe(true);
+  });
+
+  describe('with SQL tables', () => {
+    useCanvas();
+
+    it('has nothing to stage, and names no table', async () => {
+      serveNone();
+      const { data, text } = await getSamples({ study: 'GSE900', stage: true });
+      expect(data).not.toHaveProperty('staged');
+      expect(data.notice).toBe(`${NONE} Nothing was staged.`);
+      expect(text).not.toContain('gse900_samples');
+    });
+  });
+});
+
 describe('pages', () => {
   const many = Array.from({ length: 1002 }, (_, n) => ({
     gsm: `GSM${1001 + n}`,
@@ -632,7 +974,8 @@ describe('stage', () => {
             name: 'gse1297_samples',
             kind: 'table',
             rows: 3,
-            description: 'One row per sample of GSE1297. Attribute columns are text.',
+            description:
+              'One row per sample of GSE1297. Attribute columns are text as the submitter wrote it, letter case and accents included. TRY_CAST(column AS DOUBLE) gives a number, or NULL for a value such as 56 years.',
           },
         ],
         replaced: [],
@@ -657,6 +1000,16 @@ describe('stage', () => {
           curated_disease_state: 'incipient AD',
         },
       ]);
+    });
+
+    it('loads every attribute, also when the answer returns one, as the whole study', async () => {
+      serveFour();
+      const { data } = await getSamples({ study: 'GSE900', attributes: ['sex'], stage: true });
+      expect(data.attributes.map(({ key }) => key)).toEqual(['sex']);
+      expect(data.staged?.tables.map(({ name }) => name)).toEqual(['gse900_samples']);
+      const target = { canvasId: data.staged?.canvasId ?? '' };
+      const sql = 'SELECT ch1_treatment, ch1_sex FROM gse900_samples ORDER BY gsm LIMIT 1';
+      expect(await canvas.rows(target, sql)).toEqual([{ ch1_treatment: 'drug', ch1_sex: 'F' }]);
     });
 
     it('replaces its own table the second time, and gives a selection a name of its own', async () => {
@@ -693,7 +1046,7 @@ describe('stage', () => {
       expect(data.staged?.tables[0]).toMatchObject({
         name: expect.stringMatching(/^gse900_samples_[0-9a-f]{6}$/),
         rows: 1,
-        description: 'One row per selected sample of GSE900. Attribute columns are text.',
+        description: expect.stringMatching(/^One row per selected sample of GSE900\. /),
       });
     });
 

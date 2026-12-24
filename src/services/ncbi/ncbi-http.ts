@@ -80,27 +80,20 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
   const viewerHost = pacedHost(VIEWER_HOST, 2);
   const staticHost = pacedHost(STATIC_HOST, 5);
 
-  /** A JSON answer from one of the two APIs, read inside the request's slot and retried with it as one unit. */
-  async function json<T>(
+  /** An answer from one of the two APIs, which `read` takes whole inside the request's slot, retried as one unit. */
+  async function whole<T>(
     host: PacedHost,
     request: RequestSpec,
-    schema: z.ZodType<T>,
+    read: (exchange: Promise<Response>) => Promise<T>,
     ctx: Context,
   ): Promise<T> {
     const signal = callSignal(ctx);
     // A followed redirect would carry the key with it.
     const spec: RequestSpec = { ...request, redirect: 'manual' };
     const attempt = () =>
-      host.pacer.run(
-        async () => {
-          const response = await send(spec, ctx, signal);
-          return parseJson(host, await response.text());
-        },
-        { signal, maxWaitMs: MAX_QUEUE_WAIT_MS },
-      );
-    let answer: unknown;
+      host.pacer.run(() => read(send(spec, ctx, signal)), { signal, maxWaitMs: MAX_QUEUE_WAIT_MS });
     try {
-      answer = await retryWithinBudget(host.hostname, ctx, defaultIsTransient, attempt);
+      return await retryWithinBudget(host.hostname, ctx, defaultIsTransient, attempt);
     } catch (error) {
       if (ncbiApiKey && error instanceof McpError && error.data?.status === 400) {
         throw configurationError(
@@ -111,9 +104,30 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
       }
       throw renameUpstreamError(error, host, ctx, host.pacer.cooldown.remainingMs);
     }
-    const parsed = schema.safeParse(answer);
+  }
+
+  async function json<T>(
+    host: PacedHost,
+    request: RequestSpec,
+    schema: z.ZodType<T>,
+    ctx: Context,
+  ): Promise<T> {
+    const read = async (exchange: Promise<Response>) =>
+      parseJson(host, await (await exchange).text());
+    const parsed = schema.safeParse(await whole(host, request, read, ctx));
     if (!parsed.success) throw unrecognizedAnswer(host, parsed.error);
     return parsed.data;
+  }
+
+  /** A request to E-utilities. */
+  function eutilsRequest(util: string, params: Record<string, string>): RequestSpec {
+    const body = new URLSearchParams({
+      ...params,
+      tool: 'ncbi-geo-mcp-server',
+      ...(ncbiAdminEmail && { email: ncbiAdminEmail }),
+      ...(ncbiApiKey && { api_key: ncbiApiKey }),
+    });
+    return { url: `${EUTILS_URL}${util}.fcgi`, method: 'POST', body };
   }
 
   /** A streamed answer. The request is retried up to its headers, and its slot is held until the body is over. */
@@ -154,15 +168,30 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
 
   return {
     eutils(util, params, schema, ctx) {
-      const body = new URLSearchParams({
-        ...params,
-        retmode: 'json',
-        tool: 'ncbi-geo-mcp-server',
-        ...(ncbiAdminEmail && { email: ncbiAdminEmail }),
-        ...(ncbiApiKey && { api_key: ncbiApiKey }),
-      });
-      const url = `${EUTILS_URL}${util}.fcgi`;
-      return json(eutilsHost, { url, method: 'POST', body }, schema, ctx);
+      return json(eutilsHost, eutilsRequest(util, { ...params, retmode: 'json' }), schema, ctx);
+    },
+
+    runTable(experiments, ctx) {
+      const id = experiments.join(',');
+      const params = { db: 'sra', id, rettype: 'runinfo', retmode: 'text' };
+      const request: RequestSpec = {
+        ...eutilsRequest('efetch', params),
+        errorBodyLimit: EMPTY_LIST_BYTES,
+        expectedStatuses: [400],
+      };
+      const read = async (exchange: Promise<Response>) => {
+        let text: string;
+        try {
+          text = await (await exchange).text();
+        } catch (error) {
+          if (isEmptyList(error)) return;
+          throw error;
+        }
+        // Without its last line break, the answer broke off.
+        if (!text.startsWith('Run,') || !text.endsWith('\n')) throw unrecognizedAnswer(eutilsHost);
+        return text;
+      };
+      return whole(eutilsHost, request, read, ctx);
     },
 
     datasets(path, schema, ctx) {
@@ -197,18 +226,33 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
   };
 }
 
-/** One exchange, ended by `signal` in whatever phase it is. No error body is kept, since E-utilities echoes the key in one. */
+/**
+ * One exchange, ended by `signal` in whatever phase it is. An error body is kept only up to the request's own limit,
+ * and not at all without one, since E-utilities echoes the key in some.
+ */
 function send(
   { url, headers, ...init }: RequestSpec,
   ctx: Context,
   signal: AbortSignal,
 ): Promise<Response> {
   return fetchWithTimeout(url, CALL_BUDGET_MS, ctx, {
+    errorBodyLimit: 0,
     ...init,
     headers: { 'User-Agent': USER_AGENT, ...headers },
-    errorBodyLimit: 0,
     signal,
   });
+}
+
+/** Enough of an error body for {@link isEmptyList}: its first two characters and its last three, never a key. */
+const EMPTY_LIST_BYTES = 5;
+
+/**
+ * Whether E-utilities refused a list of accessions because it knows none of them: `400` with `ID+list+is+empty!…`.
+ * A `400` for the key is JSON.
+ */
+function isEmptyList(error: unknown): boolean {
+  if (!(error instanceof McpError) || error.data?.status !== 400) return false;
+  return String(error.data.body).startsWith('ID');
 }
 
 /** `url` resolved against `base`, and refused when it leads anywhere else. */

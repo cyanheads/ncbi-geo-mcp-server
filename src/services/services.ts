@@ -25,6 +25,7 @@ import type {
   Sample,
   SampleMatch,
   SampleSheet,
+  SraRun,
   Staged,
   StageTarget,
   StudyRecord,
@@ -47,6 +48,11 @@ export interface NcbiHttp {
     schema: z.ZodType<T>,
     ctx: Context,
   ): Promise<T>;
+  /**
+   * SRA's table of the public runs of these experiments: CSV with a header line. An experiment without a public run
+   * has no row, and a long list can lose some that have one. `undefined` when SRA knows none of the accessions.
+   */
+  runTable(experiments: readonly string[], ctx: Context): Promise<string | undefined>;
   /**
    * A file under GEO's static root, by URL or by path from that root. A missing file is `undefined` with
    * `allow404`, and `upstream_unavailable` without. `range` is the header value: `bytes=0-65535`. With `headOnly`
@@ -88,7 +94,7 @@ export interface SampleSheetService {
     sheet: SampleSheet,
     sel: { where?: Where[]; contains?: string; samples?: string[] },
   ): Sample[];
-  /** Throws the `accession_*` reasons. */
+  /** Throws the `accession_*` reasons. Without samples when the study's record lists none, which is no gap. */
   sheet(gse: string, ctx: Context): Promise<SampleSheet>;
   sheetForSamples(
     gsms: string[],
@@ -106,6 +112,14 @@ export interface TermCount {
 export interface EntrezService {
   /** The GPL accession for an accession or a platform name. */
   platform(nameOrAccession: string, organism: string | undefined, ctx: Context): Promise<string>;
+  /**
+   * The public runs of SRA experiments, by experiment. An empty list is an experiment SRA lists none of. One that is
+   * not in the map could not be read, and `gaps` says why. It throws only the caller's cancellation.
+   */
+  runs(
+    experiments: readonly string[],
+    ctx: Context,
+  ): Promise<{ runs: Map<string, SraRun[]>; gaps: Gap[] }>;
   search(
     term: string,
     opts: { offset: number; limit: number },
@@ -119,11 +133,11 @@ export interface EntrezService {
     termCounts: TermCount[][];
     notFound: string[];
   }>;
-  /** `pmid` is absent when PubMed lacks the DOI. */
+  /** `doi` or `pmcid` is what `publication` named. `pmid` is absent when PubMed has no record of it. */
   studiesForPaper(
     publication: string,
     ctx: Context,
-  ): Promise<{ pmid?: string; doi?: string; accessions: string[] }>;
+  ): Promise<{ pmid?: string; pmcid?: string; doi?: string; accessions: string[] }>;
   /** By UID. Unassigned UIDs are left out. */
   summaries(uids: string[], ctx: Context): Promise<Map<string, EntrezSummary>>;
 }

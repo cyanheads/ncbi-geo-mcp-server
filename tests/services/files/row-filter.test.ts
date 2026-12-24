@@ -4,7 +4,13 @@
  */
 
 import { describe, expect, it } from 'vitest';
-import { rowFilter, tokenFinder } from '@/services/files/row-filter.js';
+import {
+  microRnaFinder,
+  microRnaToken,
+  rowFilter,
+  tokenFinder,
+} from '@/services/files/row-filter.js';
+import { type MicroRnaQuery, readMicroRnaQuery } from '@/services/genes/microrna-names.js';
 import type { TableColumn } from '@/services/ncbi/types.js';
 
 const identifier = (name: string, idType: TableColumn['idType']): TableColumn => ({
@@ -105,11 +111,16 @@ describe('a row that contains a text', () => {
     ['doubled spaces', 'T  cell', 'T cell'],
     ['full-width letters', 'ＴＰ５３ variant', 'TP53 variant'],
     ['the other Unicode form of an accent', `Sjo${String.fromCodePoint(0x308)}gren`, 'Sjögren'],
+    ['an accent', 'Ménétrier', 'Menetrier'],
   ])('is found with %s in the caller’s text or in the cell', (_what, pasted, plain) => {
     expect(keeps(pasted, 'x', '', `with ${plain}, twice`)).toBe(true);
     expect(keeps(plain, 'x', '', `with ${pasted}, twice`)).toBe(true);
     expect(keeps(pasted, 'x', '', `with ${pasted}, twice`)).toBe(true);
     expect(keeps(pasted, 'x', '', 'with another, twice')).toBe(false);
+  });
+
+  it('is in no row when it is an invisible character alone', () => {
+    expect(keeps(String.fromCodePoint(0x200b), 'TP53', '', '')).toBe(false);
   });
 
   it('is taken as written, not as a pattern', () => {
@@ -131,4 +142,41 @@ it('keeps every row without a selection', () => {
 
 it('keeps no row for a gene with no known identifier', () => {
   expect(rowFilter(COLUMNS, { tokens: new Set() })(['TP53'])).toBe(false);
+});
+
+describe('a row that names a microRNA', () => {
+  const token = (input: string) => microRnaToken(readMicroRnaQuery(input) as MicroRnaQuery);
+  const keeps = (cells: (string | number | null)[], input: string) =>
+    rowFilter(COLUMNS, { tokens: new Set([token(input)]) })(cells);
+
+  it('is found in any text column by the whole name, where only mir and miR differ by case', () => {
+    expect(keeps(['', '', 'hsa-miR-21'], 'HSA-MIR-21-5P')).toBe(false);
+    expect(keeps(['', '', 'HSA-MIR-21-5P'], 'hsa-miR-21-5p')).toBe(true);
+    expect(keeps(['hsa-mir-21', '', ''], 'hsa-miR-21')).toBe(false);
+    expect(keeps(['hsa-mir-21', '', ''], 'hsa-mir-21')).toBe(true);
+    expect(keeps(['targets hsa-miR-21-5p', '', ''], 'hsa-miR-21-5p')).toBe(false);
+  });
+
+  it('is found by the name of a probe set', () => {
+    expect(keeps(['hsa-miR-21-star_st', '', ''], 'hsa-miR-21*')).toBe(true);
+    expect(keeps(['hp_hsa-mir-21_st', '', ''], 'hsa-mir-21')).toBe(true);
+  });
+
+  it('is found beside genes, each with the place of its column', () => {
+    const find = tokenFinder(COLUMNS, new Set(['pten', token('mimat0000076')]));
+    expect(find(['PTEN', 5728, 'hsa-miR-21-5p|MIMAT0000076'])).toMatchObject([
+      { position: 0, token: 'pten' },
+      { position: 2, token: token('MIMAT0000076') },
+    ]);
+  });
+
+  it('is given as the row has it, and not in a column of numbers', () => {
+    const numbers: TableColumn = { name: 'S1', role: 'number', type: 'number', missing: 0 };
+    const find = microRnaFinder([...COLUMNS, numbers]);
+    const cells = ['HSA-MIR-21-5P', 1, 'MI0000077', 5];
+    expect(find(cells).map(({ position, text: written }) => [position, written])).toEqual([
+      [0, 'HSA-MIR-21-5P'],
+      [2, 'MI0000077'],
+    ]);
+  });
 });

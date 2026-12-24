@@ -25,6 +25,7 @@ import {
   tooLargeReason,
 } from './matrix-file.js';
 import type { AttributeValue, SampleGroup } from './sample-groups.js';
+import type { StemLoopMatch } from './stem-loops.js';
 
 /** Matrices read side by side, so that one call does not fill the line for large files. */
 const MATRICES_AT_ONCE = 2;
@@ -41,6 +42,7 @@ export interface MatrixRequest {
   rawCounts: MatrixRef | undefined;
   sampleLimit: number;
   sampleOffset: number;
+  /** Its `attributes` are those to return, which can be fewer than the samples have. */
   sheet: SampleSheet;
   /** The canvas to load the matrices into. */
   target: StageTarget | undefined;
@@ -49,11 +51,14 @@ export interface MatrixRequest {
 export interface MatrixAnswer {
   /** Why the matrix was not read. */
   failure?: unknown;
+  /** The first rows of a matrix whose rows can be asked for by ID. */
+  firstRowIds?: readonly string[];
   matrix: MatrixOutput;
   /** Genes with more than one row, by symbol, and how many. */
   repeated: ReadonlyMap<string, number>;
   /** Every row found, those of other pages included. */
   rows: FoundRow[];
+  stemLoops: StemLoopMatch[];
   unresolved: Unresolved[];
 }
 
@@ -100,6 +105,25 @@ export function unknownFeatures(
         reason: 'unknown_feature' as const,
       })),
     );
+}
+
+/** What `unresolved` says when only a row ID can find the row. */
+const NEEDS_ROW_ID: ReadonlySet<string> = new Set<Unresolved['reason']>([
+  'unknown_feature',
+  'platform_not_annotated',
+]);
+
+/** The matrix with some of its row IDs, when an input it has no row for has to be given as one. */
+export function withRowIds(
+  { matrix, firstRowIds = [] }: MatrixAnswer,
+  unresolved: readonly Unresolved[],
+): MatrixOutput {
+  const isNeeded = unresolved.some(
+    ({ platform, reason }) => platform === matrix.platform && NEEDS_ROW_ID.has(reason),
+  );
+  return isNeeded && firstRowIds.length > 0
+    ? { ...matrix, featureIdExamples: [...firstRowIds] }
+    : matrix;
 }
 
 /** What is known of a matrix and its selected samples before it is read: its `status` is `not_read`. */
@@ -156,6 +180,7 @@ async function readMatrix(
     matrix: { ...described, ...status },
     rows: [],
     repeated: new Map(),
+    stemLoops: [],
     unresolved,
     failure,
   });
@@ -182,7 +207,7 @@ async function readMatrix(
   ]);
   if ('status' in reading) return unread(reading, plan.unresolvedNames);
 
-  const { found, repeated, unresolved } = plan.settle(reading.read?.rows ?? new Map());
+  const { found, ...settled } = plan.settle(reading.read?.rows ?? new Map());
   const matrix: MatrixOutput = {
     ...described,
     ...(file.isWhole || reading.read
@@ -196,7 +221,9 @@ async function readMatrix(
     annotation: plan.sources,
     ...describeRows(ref, samples, found, reading, request),
   };
-  return { matrix, rows: found, repeated, unresolved };
+  // A count file has a row for each gene of NCBI's table, in the order of the table.
+  const firstRowIds = ref.firstRowIds ?? [...plan.annotation.keys()].slice(0, 3);
+  return { matrix, firstRowIds, rows: found, ...settled };
 }
 
 /** The found rows with their statistics, and the samples and groups these are about. */
@@ -224,14 +251,16 @@ function describeRows(
     .filter(({ members }) => members.length > 0);
   const groupOf = new Map(groups?.flatMap(({ id, gsms }) => [...gsms].map((gsm) => [gsm, id])));
   const page = found.slice(offset, offset + limit);
+  const valueless = samples.filter((sample) => !hasValues(sample));
+  // The file decides which come first, not the rows asked for, so pages of samples never overlap.
   const shown =
     includeValues && page.length > 0
-      ? samples.slice(sampleOffset, sampleOffset + sampleLimit)
+      ? [...samples.filter(hasValues), ...valueless].slice(sampleOffset, sampleOffset + sampleLimit)
       : undefined;
   const common = new Set(commonAttributes(sheet, samples).map(({ key }) => key));
 
   return {
-    samplesWithoutValues: samples.filter((sample) => !hasValues(sample)).map(({ gsm }) => gsm),
+    samplesWithoutValues: valueless.map(({ gsm }) => gsm),
     ...(shown && {
       samples: shown.map(({ gsm, title, attributes }) => {
         const group = groupOf.get(gsm);

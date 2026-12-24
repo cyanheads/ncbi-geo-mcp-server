@@ -194,6 +194,25 @@ export const attributeSummaryField = z
       .boolean()
       .describe('Whether it separates the samples: two values, or some without one.'),
     distinct: z.number().int().describe('Number of distinct values.'),
+    numeric: z
+      .object({
+        min: z.number().describe('Lowest number.'),
+        max: z.number().describe('Highest number.'),
+        unit: z
+          .string()
+          .optional()
+          .describe('The unit every number is written with, such as years.'),
+        missing: z
+          .number()
+          .int()
+          .describe(
+            'Samples of samplesWith whose value says that there is none, such as NA or unknown.',
+          ),
+      })
+      .optional()
+      .describe(
+        'What the values span, over all samples of samplesWith and not only the values listed. Present when every value is a number, alone or each with the same unit, or says that there is none. Codes and IDs written as numbers have a span too.',
+      ),
     values: z
       .array(
         z
@@ -217,6 +236,18 @@ type AttributeSummaryOutput = z.infer<typeof attributeSummaryField> & {
   column?: string | undefined;
 };
 
+function spanFacts({
+  min,
+  max,
+  unit,
+  missing,
+}: NonNullable<AttributeSummaryOutput['numeric']>): string[] {
+  return [
+    `numbers from ${min} to ${max}${unit === undefined ? '' : ` ${inline(unit)}`}`,
+    `samples marked as having no value: ${missing}`,
+  ];
+}
+
 export function renderAttributes(attributes: readonly AttributeSummaryOutput[]): string {
   if (attributes.length === 0) return '';
   const items = attributes.map((attribute) => {
@@ -228,6 +259,7 @@ export function renderAttributes(attributes: readonly AttributeSummaryOutput[]):
       `varies: ${attribute.varies}`,
       `distinct values: ${attribute.distinct}`,
       `values left out: ${attribute.valuesOmitted}`,
+      ...(attribute.numeric ? spanFacts(attribute.numeric) : []),
       ...(attribute.column ? [`column ${code(attribute.column)}`] : []),
     ];
     return [

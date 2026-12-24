@@ -10,11 +10,15 @@ import {
   type StudyScope,
   taxon,
 } from '@/services/entrez/query-builder.js';
+import { plainText } from '@/services/ncbi/plain-text.js';
 import type { EntrezSummary } from '@/services/ncbi/types.js';
 import type { Notices } from './notices.js';
 
 /** Members of one filter that a notice spells out. */
 const NAMED_ALTERNATIVES = 5;
+
+/** An attribute value meant for more than itself: `>60`, `>= 60`, `6*`. */
+const RANGE_OR_WILDCARD = /[<>≤≥]=? ?\d|^\*|\*$/;
 
 /** A search and its outcome, as far as the notices need them. */
 export interface SearchOutcome {
@@ -43,7 +47,19 @@ export function addSearchNotices(notices: Notices, outcome: SearchOutcome): void
   const { filters, misses, query, total } = outcome;
   if (query.signsIgnored.length > 0) {
     notices.add(
-      `Entrez ignores +, -, <, and > in attribute values, so ${query.signsIgnored.join(', ')} also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.`,
+      `Entrez ignores +, -, <, >, and * in attribute values, so ${query.signsIgnored.join(', ')} also matches records that differ only in those signs. Check the attributes with ncbigeo_get_samples.`,
+    );
+  }
+  const values = filters.attributes?.flatMap((entry) => entry.values) ?? [];
+  if (values.some((value) => RANGE_OR_WILDCARD.test(plainText(value)))) {
+    notices.add(
+      'Attribute values have no ranges or wildcards: list each value, such as 61, 62, and 63.',
+    );
+  }
+  // A study is indexed with the attributes of all its samples together.
+  if (outcome.kind === 'study' && total > 0 && (filters.attributes?.length ?? 0) > 1) {
+    notices.add(
+      'Each attributes entry can hold for a different sample of a study. ncbigeo_search_samples finds samples that have them all.',
     );
   }
   if (query.authorReadings.length > 0) {

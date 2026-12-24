@@ -330,6 +330,30 @@ describe("a submitter's table", () => {
     expect(shown(await ofSubmitter('GPL24676'))).toEqual({ geneColumns: [], rows: [] });
   });
 
+  it('says which microRNAs its rows measure, also of rows that name no gene', async () => {
+    // GPL8179, and a row of GPL18402.
+    const { byFeature, geneColumns } = await made(
+      'ILMN_Gene\tACCESSION_STRING',
+      'a\thsa-miR-21\t',
+      'b\t\tmir|hsa-miR-21-5p|mir|MIMAT0000076|mir|hsa-miR-21_v17.0|mir|MIMAT0000076',
+      'c\tMIR21\tref|NR_029493',
+      'd\t\t',
+    );
+    expect(geneColumns).toEqual(['ILMN_Gene']);
+    const none = { geneIds: [], ensemblIds: [] };
+    expect([...byFeature.values()]).toEqual([
+      { featureId: 'a', ...none, symbols: ['hsa-miR-21'], microRNAs: ['hsa-miR-21'] },
+      {
+        featureId: 'b',
+        ...none,
+        symbols: [],
+        microRNAs: ['hsa-miR-21-5p'],
+        mirbaseIds: ['MIMAT0000076'],
+      },
+      { featureId: 'c', ...none, symbols: ['MIR21'] },
+    ]);
+  });
+
   it('fails when the table is cut short', async () => {
     const text = fixtureText('platforms/GPL891.txt').replace('!platform_table_end\n', '');
     viewer('GPL891', text);

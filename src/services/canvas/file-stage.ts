@@ -114,7 +114,7 @@ function describeSelection(
   return [
     ...(sheet === undefined ? [] : [`sheet "${sheet}"`]),
     ...(headerRow === undefined ? [] : [`header row ${headerRow}`]),
-    ...(tokens ? [`rows naming one of ${tokens.size} gene identifiers`] : []),
+    ...(tokens ? [`rows naming one of ${tokens.size} identifiers`] : []),
     ...(contains === undefined ? [] : [`rows containing "${contains}"`]),
     ...(columns ? [`${new Set(columns).size} of ${columnCount} columns`] : []),
   ].join(', ');

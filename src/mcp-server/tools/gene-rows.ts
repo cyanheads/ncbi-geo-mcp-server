@@ -1,39 +1,45 @@
 /**
- * @fileoverview From the genes and row IDs a caller asks for to the rows of one matrix, and why the others have none.
+ * @fileoverview From the genes, microRNAs, and row IDs a caller asks for to the rows of one matrix, and why the others have none.
  * @module mcp-server/tools/gene-rows
  */
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import type { ResolvedGene } from '@/services/genes/gene-service.js';
-import { HUMAN_GENE_TABLE_URL } from '@/services/genes/human-gene-table.js';
-import {
-  findGeneRows,
-  type GeneRow,
-  rowIdsNamingGene,
-} from '@/services/genes/platform-annotation-service.js';
+import { canNameGene, isMicroRna } from '@/services/genes/microrna-names.js';
+import type { MicroRnaRows } from '@/services/genes/microrna-rows.js';
+import { type GeneRow, rowIdsNamingGene } from '@/services/genes/platform-annotation-service.js';
 import { optionalPart } from '@/services/ncbi/call-budget.js';
 import type {
   FeatureAnnotation,
   Gap,
   GeneRef,
   GeneResolution,
-  HumanGeneTable,
   MatrixRef,
-  PlatformAnnotation,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
+import {
+  type GeneSource,
+  type GeneTables,
+  readHumanTable,
+  readPlatformTables,
+} from './gene-tables.js';
+import type { StemLoopMatch } from './stem-loops.js';
+
+/** How long genes are looked up for when a microRNA is asked for too, whose rows need the rest of the call's time. */
+const LOOKUP_BESIDE_MICRORNA_MS = 20_000;
 
 /** The rows a caller asks for. */
 export interface RowQuery {
   features: readonly string[];
+  /** Names of microRNAs too. */
   genes: readonly string[];
 }
 
 /** What a caller's input was read as. */
-export type InputKind = ResolvedGene['as'] | 'feature_id';
+export type InputKind = ResolvedGene['as'] | 'mirna' | 'feature_id';
 
-/** What ties a row to the gene. */
-export type RowLink = GeneRow['via'] | 'feature_id';
+/** What ties a row to the gene or microRNA. */
+export type RowLink = GeneRow['via'] | 'mirna' | 'feature_id';
 
 export interface NamedGene {
   geneId?: string;
@@ -44,6 +50,8 @@ export interface FoundRow {
   featureId: string;
   genes: NamedGene[];
   matched: { input: string; as: InputKind; via: RowLink }[];
+  /** Absent when the tables read name none for the row. */
+  microRNAs?: string[];
 }
 
 export type UnresolvedReason =
@@ -57,18 +65,16 @@ export type UnresolvedReason =
 export interface Unresolved {
   candidates?: GeneRef[];
   input: string;
+  /** MicroRNAs the tables name that can be the one asked for. */
+  nearNames?: string[];
   platform?: string;
   reason: UnresolvedReason;
 }
 
-/** A table that says which genes a matrix's rows measure. */
-export interface GeneSource {
-  date?: string;
-  source: 'ncbi' | 'submitter' | 'human_gene_table';
-  url: string;
-}
-
-/** Each organism's answer for every gene, in the order asked; `undefined` when its genes could not be looked up. */
+/**
+ * Each organism's answer for every gene, in the order asked; `undefined` when its genes could not be looked up. An
+ * input that can only be a microRNA was not looked up, and is among the unknown.
+ */
 export type GeneLookups = ReadonlyMap<string, readonly GeneResolution[] | undefined>;
 
 /** An organism of a matrix as a reader knows it. It is a taxonomy ID while the platform's summary cannot be read. */
@@ -78,7 +84,8 @@ export function organismName(organism: string): string {
 
 /**
  * Looks the genes up in each organism. One that fails is a gap, unless all do: then nothing is known, and the
- * first failure is thrown. `mayFail` keeps the gaps instead, for a call that asks for more than genes.
+ * first failure is thrown. `mayFail` keeps the gaps instead, for a call that asks for more than genes. So does a
+ * microRNA among them: a table can have its name, and a lookup only leads to the rows of its gene.
  */
 export async function lookUpGenes(
   genes: readonly string[],
@@ -86,24 +93,33 @@ export async function lookUpGenes(
   { mayFail, gaps }: { mayFail: boolean; gaps: Gap[] },
   ctx: Context,
 ): Promise<GeneLookups> {
-  const names = genes.length > 0 ? [...new Set(organisms)] : [];
+  const asked = genes.filter(canNameGene);
+  const names = asked.length > 0 ? [...new Set(organisms)] : [];
+  const hasMicroRna = genes.some(isMicroRna);
+  const limit = hasMicroRna ? { maxMs: LOOKUP_BESIDE_MICRORNA_MS } : {};
   const failures: unknown[] = [];
   const lookups = await Promise.all(
     names.map(async (organism) => {
       const part = `genes of ${organismName(organism)}`;
-      const found = await optionalPart(part, gaps, ctx, async (partCtx) => {
+      const resolve = async (partCtx: Context) => {
         try {
-          return await getServices().genes.resolve([...genes], organism, partCtx);
+          return await getServices().genes.resolve(asked, organism, partCtx);
         } catch (error) {
           failures.push(error);
           throw error;
         }
-      });
+      };
+      const found = await optionalPart(part, gaps, ctx, resolve, limit);
       gaps.push(...(found?.gaps ?? []));
-      return [organism, found?.genes] as const;
+      const answers = new Map(found?.genes.map((answer) => [answer.input, answer]));
+      const inOrder = genes.map(
+        (input): GeneResolution => answers.get(input) ?? { input, status: 'unknown_gene' },
+      );
+      return [organism, found && inOrder] as const;
     }),
   );
-  if (!mayFail && names.length > 0 && failures.length === names.length) throw failures[0];
+  if (!mayFail && !hasMicroRna && names.length > 0 && failures.length === names.length)
+    throw failures[0];
   return new Map(lookups);
 }
 
@@ -116,40 +132,36 @@ interface Candidate {
 /** The rows one input may have, and what is wrong when the matrix has none of them. */
 interface InputPlan {
   candidates: Candidate[];
+  /** The genes its rows are counted for. The rows of a microRNA's own name are counted for the input. */
+  counted: readonly ResolvedGene[];
   input: string;
-  problem: Pick<Unresolved, 'reason' | 'candidates'>;
+  /** Whether its name, and not the matrix, is why it has no row. */
+  isNameProblem: boolean;
+  /** For the name of a stem-loop, those of its mature microRNAs. */
+  matureNames?: string[];
+  problem: Pick<Unresolved, 'reason' | 'candidates' | 'nearNames'>;
+  /** The genes it was read as, or for a microRNA those that have its name as an alias. */
   resolved: ResolvedGene[];
 }
 
 /** Which rows to read from one matrix, and what the rows it turns out to have mean. */
 export interface RowPlan {
-  /** The genes of every row, for loading a whole matrix. */
+  /** The genes and microRNAs of every row, for loading a whole matrix. */
   annotation: ReadonlyMap<string, FeatureAnnotation>;
   /** Row IDs to read. The matrix may lack some. */
   rowIds: ReadonlySet<string>;
-  /** The rows the matrix has, in the order of the inputs and then of the file, and the genes without one. */
+  /** The rows the matrix has, in the order of the inputs and then of the file, and the inputs of `genes` without one. */
   settle(rows: ReadonlyMap<string, unknown>): {
     found: FoundRow[];
     /** Genes with more than one row, by symbol, and how many. */
     repeated: Map<string, number>;
+    /** Inputs whose rows are those of a stem-loop, on a platform that has its mature microRNAs too. */
+    stemLoops: StemLoopMatch[];
     unresolved: Unresolved[];
   };
   sources: GeneSource[];
-  /** The genes whose names are the problem, for a matrix that was not read. */
+  /** The inputs of `genes` whose names are the problem, for a matrix that was not read. */
   unresolvedNames: Unresolved[];
-}
-
-/** Tables of one matrix, and the rows they give each input. */
-interface GeneTables {
-  annotation: ReadonlyMap<string, FeatureAnnotation>;
-  /** Whether a table that could hold the genes was not read. */
-  isIncomplete: boolean;
-  /** Whether any table has a column of genes. */
-  namesGenes: boolean;
-  /** The annotation the row was matched by. */
-  of(featureId: string): FeatureAnnotation | undefined;
-  rows: ReadonlyMap<string, GeneRow[]>;
-  sources: GeneSource[];
 }
 
 /**
@@ -175,21 +187,37 @@ export async function planRows(
 
   // Rows asked for by ID, and those of a whole matrix, still need their genes named.
   const needsNames = query.features.length > 0 || query.genes.length === 0;
+  const wanted = { genes: resolved.flat(), unknown, inputs: query.genes };
   const tables = ref.platform
-    ? await readPlatformTables(ref.platform, resolved.flat(), unknown, needsNames, gaps, ctx)
-    : await readHumanTable(resolved.flat(), gaps, ctx);
+    ? await readPlatformTables(ref.platform, wanted, needsNames, gaps, ctx)
+    : await readHumanTable(wanted.genes, gaps, ctx);
 
   const plans = query.genes.map((input, place): InputPlan => {
     const genes = resolved[place] ?? [];
     const rows = tables.rows.get(input) ?? [];
+    const ofGene = rows.map((row) => ({ ...row, as: kindOf(genes, row, tables) }));
+    const microRna = tables.microRnas.get(input) ?? { featureIds: [], nearNames: [] };
+    const answers = resolutions[place] ?? [];
+    if (isMicroRna(input)) {
+      return planMicroRna(ref, input, { answers, ofGene, lookupFailed }, microRna, tables);
+    }
+
+    const byName = [
+      ...rowsByName(ref, input, genes, answers),
+      ...microRna.featureIds.map(asMicroRna),
+    ];
+    const hasRows = rows.length + microRna.featureIds.length > 0;
     return {
       input,
       resolved: genes,
-      candidates:
-        rows.length > 0
-          ? rows.map((row) => ({ ...row, as: kindOf(genes, row, tables) }))
-          : rowsByName(ref, input, genes, resolutions[place] ?? []),
-      problem: problemOf(genes, rows, resolutions[place] ?? [], lookupFailed, tables),
+      counted: genes,
+      candidates: ofGene.length > 0 ? ofGene : distinctRows(byName),
+      isNameProblem: genes.length === 0 && !hasRows,
+      ...(microRna.matureNames && { matureNames: microRna.matureNames }),
+      problem: {
+        ...problemOf(genes, hasRows, answers, lookupFailed, tables),
+        ...(microRna.nearNames.length > 0 && { nearNames: microRna.nearNames }),
+      },
     };
   });
   const about = ref.platform && { platform: ref.platform };
@@ -202,28 +230,34 @@ export async function planRows(
       ...query.features.flatMap((featureId) => [featureId, featureId.trim()]),
     ]),
     unresolvedNames: plans
-      .filter(({ input, resolved }) => resolved.length === 0 && !tables.rows.get(input)?.length)
+      .filter(({ isNameProblem }) => isNameProblem)
       .map(({ input, problem }) => ({ input, ...about, ...problem })),
     settle(rows) {
       const places = new Map([...rows.keys()].map((featureId, place) => [featureId, place]));
       const placeOf = ({ featureId }: Candidate) => places.get(featureId) ?? 0;
       const found = new Map<string, { matched: FoundRow['matched']; genes: ResolvedGene[] }>();
       const repeated = new Map<string, number>();
+      const stemLoops: StemLoopMatch[] = [];
       const unresolved: Unresolved[] = [];
       const add = (input: string, { featureId, as, via }: Candidate, genes: ResolvedGene[]) => {
         const row = found.get(featureId) ?? { matched: [], genes: [] };
         found.set(featureId, row);
         row.matched.push({ input, as, via });
-        if (via !== 'feature_id') row.genes.push(...genes);
+        // A row found by the microRNA's own name keeps to the genes that its table gives it.
+        if (via !== 'feature_id' && via !== 'mirna') row.genes.push(...genes);
       };
 
-      for (const { input, candidates, resolved: genes, problem } of plans) {
+      for (const plan of plans) {
+        const { input, candidates, resolved: genes, counted, matureNames, problem } = plan;
         const present = candidates.filter(({ featureId }) => rows.has(featureId));
         for (const row of present.toSorted((a, b) => placeOf(a) - placeOf(b))) {
           add(input, row, genes);
         }
         if (present.length === 0) unresolved.push({ input, ...about, ...problem });
-        for (const [name, count] of rowsPerGene(input, present, genes, tables)) {
+        if (matureNames && present.some(({ via }) => via === 'mirna')) {
+          stemLoops.push({ input, matureNames });
+        }
+        for (const [name, count] of rowsPerGene(input, present, counted, tables)) {
           if (count > 1) repeated.set(name, count);
         }
       }
@@ -234,16 +268,96 @@ export async function planRows(
         add(input, { featureId, as: 'feature_id', via: 'feature_id' }, []);
       }
       return {
-        found: Array.from(found, ([featureId, { matched, genes }]) => ({
-          featureId,
-          matched,
-          genes: genesOf(featureId, tables.of(featureId), genes),
-        })),
+        found: Array.from(found, ([featureId, { matched, genes }]) => {
+          const row = tables.of(featureId);
+          return {
+            featureId,
+            matched,
+            genes: genesOf(featureId, row, genes),
+            ...(row?.microRNAs && { microRNAs: row.microRNAs }),
+          };
+        }),
         repeated,
+        stemLoops,
         unresolved,
       };
     },
   };
+}
+
+/** What is known of a microRNA beside the rows that its own name or accession has. */
+interface MicroRnaContext {
+  /** Each organism's answer to the name as one of a gene. */
+  answers: readonly GeneResolution[];
+  lookupFailed: boolean;
+  /** The rows a table gives the name as that of a gene, or in its columns of genes. */
+  ofGene: readonly Candidate[];
+}
+
+/**
+ * The rows of a microRNA by its whole name or accession, or the row that has it as its ID. A row that the gene tables
+ * tie to the input as well is matched by them. NCBI has a name without a strand, and a few with one, as an alias of the
+ * gene, so where no row has it, `hsa-miR-21` has the rows of MIR21 that name no microRNA themselves: one that does is
+ * the stem-loop's, or another strand's.
+ */
+function planMicroRna(
+  ref: MatrixRef,
+  input: string,
+  { answers, ofGene, lookupFailed }: MicroRnaContext,
+  { featureIds, nearNames }: MicroRnaRows,
+  tables: GeneTables,
+): InputPlan {
+  const itself: Candidate = { featureId: input, as: 'feature_id', via: 'feature_id' };
+  const linked = new Map([itself, ...ofGene].map((row) => [row.featureId, row]));
+  const own = featureIds.map((featureId) => linked.get(featureId) ?? asMicroRna(featureId));
+  const isInCounts = ref.source === 'ncbi_counts';
+  const genes = answers.filter(isResolved);
+  const canBeGene = canNameGene(input);
+  const ofGeneAlone = canBeGene
+    ? ofGene.filter(({ featureId }) => !tables.of(featureId)?.microRNAs)
+    : [];
+  const named = genesNamed(answers);
+  const reason = (): UnresolvedReason => {
+    if (own.length + ofGeneAlone.length > 0) return 'not_measured';
+    if (nearNames.length > 0) return 'ambiguous';
+    const isGeneTable = !tables.tellsMicroRna(input);
+    if (isGeneTable && answers.some(({ status }) => status === 'ambiguous')) return 'ambiguous';
+    if (tables.isIncomplete || (isGeneTable && canBeGene && lookupFailed)) return 'not_checked';
+    // Its gene is known, and a table that names genes has no row for it.
+    if (canBeGene && genes.length > 0 && tables.namesGenes) return 'not_measured';
+    // NCBI counts reads for genes. Those of microRNAs are the stem-loops, and no strand is among them.
+    return isInCounts || !isGeneTable ? 'not_measured' : 'platform_not_annotated';
+  };
+  const byName = canBeGene ? rowsByName(ref, input, genes, answers) : [];
+  return {
+    input,
+    resolved: genes,
+    counted: own.length > 0 ? [] : genes,
+    candidates:
+      [own, ofGeneAlone].find((rows) => rows.length > 0) ??
+      (isInCounts ? [] : distinctRows([itself, ...byName])),
+    isNameProblem: own.length + ofGeneAlone.length === 0,
+    problem: {
+      reason: reason(),
+      ...(named.length > 0 && { candidates: named }),
+      ...(nearNames.length > 0 && { nearNames }),
+    },
+  };
+}
+
+const asMicroRna = (featureId: string): Candidate => ({ featureId, as: 'mirna', via: 'mirna' });
+
+/** Each row once, by the first link that leads to it. */
+function distinctRows(rows: readonly Candidate[]): Candidate[] {
+  return [...new Map(rows.toReversed().map((row) => [row.featureId, row])).values()].toReversed();
+}
+
+/** Every gene that NCBI has a name for. */
+export function genesNamed(answers: readonly GeneResolution[]): GeneRef[] {
+  return answers.flatMap((answer) => {
+    if (answer.status === 'resolved') return [answer.gene];
+    return answer.status === 'ambiguous' ? answer.candidates : [];
+  });
 }
 
 function isResolved(resolution: GeneResolution): resolution is ResolvedGene {
@@ -341,7 +455,7 @@ function nameKind({ symbol, ensemblIds }: GeneRef, rowId: string): RowLink {
 
 function problemOf(
   genes: readonly ResolvedGene[],
-  tableRows: readonly GeneRow[],
+  hasRows: boolean,
   resolutions: readonly GeneResolution[],
   lookupFailed: boolean,
   { isIncomplete, namesGenes }: GeneTables,
@@ -354,7 +468,7 @@ function problemOf(
     found.status === 'ambiguous' ? found.candidates : [],
   );
   if (candidates.length > 0) return { reason: 'ambiguous', candidates };
-  if (tableRows.length > 0) return { reason: 'not_measured' };
+  if (hasRows) return { reason: 'not_measured' };
   return { reason: lookupFailed || isIncomplete ? 'not_checked' : 'unknown_gene' };
 }
 
@@ -387,127 +501,18 @@ function genesOf(
   ];
 }
 
-/** The genes of found rows, for loading those rows alone. */
+/** The genes and microRNAs of found rows, for loading those rows alone. */
 export function annotationOf(found: readonly FoundRow[]): Map<string, FeatureAnnotation> {
   return new Map(
-    found.map(({ featureId, genes }) => [
+    found.map(({ featureId, genes, microRNAs }) => [
       featureId,
       {
         featureId,
         geneIds: genes.flatMap(({ geneId }) => geneId ?? []),
         symbols: genes.flatMap(({ symbol }) => symbol ?? []),
         ensemblIds: [],
+        ...(microRNAs && { microRNAs }),
       },
     ]),
   );
-}
-
-/**
- * NCBI's annotation of an array first, then the submitter's own table for the genes that has no row for. Inputs that
- * NCBI knows no gene for are looked for in NCBI's annotation, and in the submitter's table when there is no other.
- */
-async function readPlatformTables(
-  gpl: string,
-  genes: ResolvedGene[],
-  unknown: readonly string[],
-  isForNames: boolean,
-  gaps: Gap[],
-  ctx: Context,
-): Promise<GeneTables> {
-  const { platforms } = getServices();
-  const missed: Gap[] = [];
-  const ncbi = await optionalPart(`NCBI's gene table of ${gpl}`, missed, ctx, (part) =>
-    platforms.ncbi(gpl, part),
-  );
-  const rows = ncbi ? findGeneRows(ncbi, genes, unknown) : new Map<string, GeneRow[]>();
-  const rest = genes.filter(({ input }) => !rows.get(input)?.length);
-  const submitter =
-    rest.length > 0 || (!ncbi && (isForNames || unknown.length > 0))
-      ? await optionalPart(`the submitter's gene table of ${gpl}`, missed, ctx, (part) =>
-          platforms.submitter(gpl, part),
-        )
-      : undefined;
-  const bySubmitter = new Set<string>();
-  if (submitter) {
-    const unknownYet = unknown.filter((input) => !rows.get(input)?.length);
-    for (const [input, found] of findGeneRows(submitter, rest, unknownYet)) {
-      rows.set(input, found);
-      for (const { featureId } of found) bySubmitter.add(featureId);
-    }
-  }
-  gaps.push(...missed);
-
-  const read = [ncbi, submitter].filter((table) => table !== undefined);
-  return {
-    rows,
-    annotation: (ncbi ?? submitter)?.byFeature ?? new Map(),
-    isIncomplete: missed.length > 0,
-    namesGenes: read.some(({ geneColumns }) => geneColumns.length > 0),
-    sources: read.map(sourceOf),
-    of(featureId) {
-      const [first, second] = read.map(({ byFeature }) => byFeature.get(featureId));
-      return bySubmitter.has(featureId) && first && second
-        ? joined(first, second)
-        : (first ?? second);
-    },
-  };
-}
-
-function sourceOf({ source, date, url }: PlatformAnnotation): GeneSource {
-  return { source, ...(date && { date }), url };
-}
-
-/** What two tables say about one row. */
-function joined(a: FeatureAnnotation, b: FeatureAnnotation): FeatureAnnotation {
-  const union = (one: string[], other: string[]) => [...new Set([...one, ...other])];
-  return {
-    featureId: a.featureId,
-    geneIds: union(a.geneIds, b.geneIds),
-    symbols: union(a.symbols, b.symbols),
-    locusTags: union(a.locusTags ?? [], b.locusTags ?? []),
-    ensemblIds: union(a.ensemblIds, b.ensemblIds),
-  };
-}
-
-/** The rows of NCBI's count files are Gene IDs. The human gene table names them, and says which there are. */
-async function readHumanTable(
-  genes: ResolvedGene[],
-  gaps: Gap[],
-  ctx: Context,
-): Promise<GeneTables> {
-  const table = await optionalPart('human gene table', gaps, ctx, (part) =>
-    getServices().genes.humanTable(part),
-  );
-  const annotation = new Map(
-    Array.from(table?.byId.values() ?? [], ({ geneId, symbol, ensemblIds }) => [
-      geneId,
-      { featureId: geneId, geneIds: [geneId], symbols: symbol ? [symbol] : [], ensemblIds },
-    ]),
-  );
-  return {
-    annotation,
-    rows: new Map(genes.map((gene) => [gene.input, countRows(gene, table)])),
-    isIncomplete: !table,
-    namesGenes: true,
-    sources: table
-      ? [{ source: 'human_gene_table', date: table.date, url: HUMAN_GENE_TABLE_URL }]
-      : [],
-    of: (featureId) => annotation.get(featureId),
-  };
-}
-
-/** A gene's rows in a count file: its Gene ID or, for a gene renumbered since the table was made, its symbol's. */
-function countRows(
-  { input, as, gene }: ResolvedGene,
-  table: HumanGeneTable | undefined,
-): GeneRow[] {
-  // NCBI answers a merged Gene ID with the one it became, while the files can still hold the old one.
-  const ids = new Set([gene.geneId, ...(as === 'gene_id' ? [input] : [])]);
-  const known = [...ids].filter((id) => !table || table.byId.has(id));
-  if (known.length > 0) return known.map((featureId) => ({ featureId, via: 'gene_id' }));
-  const symbol = gene.symbol?.toLowerCase();
-  const namesakes = symbol === undefined ? [] : (table?.byName.get(symbol) ?? []);
-  return namesakes
-    .filter((other) => other.symbol?.toLowerCase() === symbol)
-    .map(({ geneId }) => ({ featureId: geneId, via: 'symbol' }));
 }

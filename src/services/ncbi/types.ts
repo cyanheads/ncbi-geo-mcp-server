@@ -71,8 +71,10 @@ export interface AttributeKey {
 export interface SampleSheet {
   attributes: AttributeKey[];
   gaps: Gap[];
+  /** Those of the samples or, when the study lists none, those its record names. */
   organisms: string[];
   platforms: string[];
+  /** Empty when the study's record lists none, and for a GSM list when none could be read. */
   samples: Sample[];
   sources: { study: string; from: 'series_matrix' | 'record_viewer'; fileDate?: string }[];
   /** One, or every study a GSM list was read from. */
@@ -84,10 +86,14 @@ export interface SampleSheet {
 export interface MatrixHeader {
   compressedBytes?: number;
   fileDate?: string;
+  /** The IDs its table starts with, three at most. Absent when the table is empty. */
+  firstRowIds?: string[];
   platform: string;
   /** 0 when the table is empty or holds blank rows alone. */
   rowCount: number;
   sampleIds: string[];
+  /** The scientific names of its samples' organisms, of both channels. */
+  sampleOrganisms: string[];
   study: string;
   /** `!Series_platform_taxid`: the organisms of every platform of the study, not of this file. */
   studyTaxIds: number[];
@@ -112,9 +118,15 @@ export interface StudyRecord {
   contributors: string[];
   institute?: string;
   organisms: string[];
+  /** The relation lines that no other field holds, as the record writes them. */
+  otherRelations: string[];
   overallDesign?: string;
   platforms: string[];
   pmids: string[];
+  /** The studies and samples whose data this study reanalyzes, GSE and GSM. */
+  reanalysisOf: string[];
+  /** The studies and samples that reanalyze data of this one, GSE and GSM. */
+  reanalyzedBy: string[];
   releaseDate?: string;
   sampleIds: string[];
   sraStudy?: string;
@@ -175,12 +187,18 @@ export interface FeatureAnnotation {
   geneIds: string[];
   /** Systematic names beside the symbols. In a row without a symbol they are in `symbols` instead. */
   locusTags?: string[];
+  /** The microRNAs the row measures, by the names in its table or, where it has none, by accession. */
+  microRNAs?: string[];
+  /** miRBase accessions in the row: `MIMAT0000076` of a mature microRNA, `MI0000077` of a stem-loop. */
+  mirbaseIds?: string[];
   symbols: string[];
 }
 
 export interface MatrixRef {
   compressedBytes?: number;
   fileDate?: string;
+  /** As in {@link MatrixHeader}. Absent for a count file, whose rows are the Gene IDs of NCBI's human gene table. */
+  firstRowIds?: string[];
   /** The platform's scientific names; empty when unknown. */
   organisms: string[];
   platform?: string;
@@ -222,12 +240,33 @@ export interface UnavailableSample {
   state: 'private' | 'deleted' | 'not_found' | 'not_in_study' | 'unknown';
 }
 
+/** What the values of an attribute run between when all of them are numbers. */
+export interface NumericSpan {
+  max: number;
+  min: number;
+  /** Samples whose value says that there is none, such as `NA`. */
+  missing: number;
+  /** The unit every number is written with, in its most common spelling. */
+  unit?: string;
+}
+
 export interface AttributeSummary extends AttributeKey {
   distinct: number;
+  numeric?: NumericSpan;
   samplesWith: number;
   values: { value: string; count: number }[];
   valuesOmitted: number;
   varies: boolean;
+}
+
+/** A public run of an SRA experiment. Its counts are absent where SRA leaves them blank. */
+export interface SraRun {
+  bases?: number;
+  layout?: 'SINGLE' | 'PAIRED';
+  /** Whole megabytes, so 0 is a run of less than one. */
+  sizeMb?: number;
+  spots?: number;
+  srr: string;
 }
 
 export interface EntrezSummary {
@@ -268,6 +307,8 @@ export interface PlatformAnnotation {
 }
 
 export interface TableColumn {
+  /** The first different cells of an identifier column, as written. Absent when it has none, and for every other column. */
+  examples?: string[];
   idType?: 'gene_id' | 'symbol' | 'ensembl' | 'other';
   /** Missing cells over every row of the file. */
   missing: number;
@@ -332,7 +373,7 @@ export interface TableSelection {
   contains?: string;
   headerRow?: number;
   sheet?: string;
-  /** Lower-cased gene identifiers. */
+  /** Lower-cased gene identifiers, and tokens of microRNAs. */
   tokens?: ReadonlySet<string>;
 }
 

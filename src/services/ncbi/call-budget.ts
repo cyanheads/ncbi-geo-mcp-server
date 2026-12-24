@@ -121,7 +121,7 @@ const GAP_REASONS: ReadonlySet<string> = new Set([
  * seconds before the call's, so a stalled host leaves time to answer with the rest. When NCBI cannot supply the
  * part, a gap named `part` is added to `gaps` and the result is `undefined`. A cancellation by the caller, a
  * missing record, and a programming error are thrown. `maxMs` ends the part earlier, when something else can stand
- * in for it.
+ * in for it, and then the gap does not say that the call ran out of time.
  */
 export async function optionalPart<T>(
   part: string,
@@ -132,7 +132,8 @@ export async function optionalPart<T>(
 ): Promise<T | undefined> {
   const partCtx: Context = { ...ctx };
   const budget = budgetFor(ctx);
-  const endsAt = Math.min(budget.endsAt - OPTIONAL_PART_MARGIN_MS, Date.now() + maxMs);
+  const lastEndsAt = budget.endsAt - OPTIONAL_PART_MARGIN_MS;
+  const endsAt = Math.min(lastEndsAt, Date.now() + maxMs);
   budgets.set(partCtx, startBudget(budget.call, budget.signal, endsAt));
   try {
     return await read(partCtx);
@@ -141,8 +142,12 @@ export async function optionalPart<T>(
     const degrades =
       GAP_REASONS.has(reasonOf(error) ?? '') || error.code === JsonRpcErrorCode.ConfigurationError;
     if (!degrades) throw error;
-    ctx.log.warning('Part of an answer left out', { part, reason: error.message });
-    gaps.push({ part, reason: error.message });
+    const isOwnLimit = endsAt < lastEndsAt && reasonOf(error) === 'call_timed_out';
+    const reason = isOwnLimit
+      ? 'It took longer than the time this call keeps for it.'
+      : error.message;
+    ctx.log.warning('Part of an answer left out', { part, reason });
+    gaps.push({ part, reason });
     return;
   }
 }

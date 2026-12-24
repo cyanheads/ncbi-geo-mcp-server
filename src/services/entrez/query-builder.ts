@@ -79,8 +79,8 @@ export interface EntrezQuery {
   /** The clause that limits samples to the studies of a {@link StudyScope}: as sent, and as {@link queryAsRead} shows it. */
   scope?: { clause: string; label: string };
   /**
-   * Attribute values with a `+`, `-`, `<`, or `>` that Entrez ignores. `Trp53-/-` also matches `Trp53+/+`, and
-   * `CD4+ T cells` also matches `CD4- T cells`, so a result for one of these has to say so.
+   * Attribute values with a `+`, `-`, `<`, `>`, or `*` that Entrez ignores. `Trp53-/-` also matches `Trp53+/+`,
+   * `CD4+ T cells` also matches `CD4- T cells`, and `6*` is read as `6`, so a result for one of these has to say so.
    */
   signsIgnored: string[];
   term: string;
@@ -222,7 +222,7 @@ function addValue(query: EntrezQuery, input: string, typed: string, tag: FieldTa
 }
 
 /** A sign that Entrez drops from a value: any but a hyphen inside a word. */
-const IGNORED_SIGN = /[+<>]|-(?=$|[\s/,;)])|(?<![^\s(/,;=])-(?=[\d.])/;
+const IGNORED_SIGN = /[+<>*]|-(?=$|[\s/,;)])|(?<![^\s(/,;=])-(?=[\d.])/;
 
 /** GEO indexes whole `name: value` pairs, and the names alone. */
 function addAttribute(

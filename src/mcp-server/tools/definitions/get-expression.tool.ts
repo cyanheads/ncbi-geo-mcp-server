@@ -11,8 +11,13 @@ import {
   describeMatrix,
   readMatrices,
   unknownFeatures,
+  withRowIds,
 } from '@/mcp-server/tools/expression-matrix.js';
-import { addMatrixNotices, addSampleNotices } from '@/mcp-server/tools/expression-notices.js';
+import {
+  addMatrixNotices,
+  addSampleNotices,
+  addSpellingNotices,
+} from '@/mcp-server/tools/expression-notices.js';
 import { type ExpressionOutput, expressionOutput } from '@/mcp-server/tools/expression-output.js';
 import { lookUpGenes } from '@/mcp-server/tools/gene-rows.js';
 import {
@@ -23,6 +28,7 @@ import {
   whereInput,
 } from '@/mcp-server/tools/inputs.js';
 import { noMatchNotice } from '@/mcp-server/tools/no-match.js';
+import { describeEmptySheet } from '@/mcp-server/tools/no-samples.js';
 import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
 import {
   groupByAttributes,
@@ -41,6 +47,7 @@ import {
   VALUE_TYPES,
 } from '@/mcp-server/tools/study-matrices.js';
 import { DATA_NOTICE } from '@/mcp-server/tools/submitter-text.js';
+import { chooseAttributes } from '@/services/geo/attributes.js';
 import { requireAccession } from '@/services/ncbi/accession.js';
 import { getServices } from '@/services/services.js';
 
@@ -60,11 +67,13 @@ const sampleLimit = countLimit({
   description: 'Samples to return values for. Statistics cover every selected sample regardless.',
 });
 
+const NO_MATRIX = 'This study has no matrix with values.';
+
 const unique = (values: readonly string[]) => [...new Set(values)];
 
 export const getExpressionTool = tool('ncbigeo_get_expression', {
   description:
-    "Read values for genes across a study's samples, or load the matrix for SQL. Reads NCBI's RNA-seq counts (human) or the study's Series Matrix (arrays). Pass study and at least one of genes, features, or stage. Set group_by to get statistics per group. Every probe of a gene is returned separately. Series Matrix values are whatever the submitter deposited, often logged: read columnDefinitions and dataProcessing before comparing. In a two-channel array a value is a ratio, and columnDefinitions says of which channel over which. When a study has neither source, the result lists the submitter's tables for ncbigeo_read_file.",
+    "Read values for genes, or for microRNAs on a microRNA array, across a study's samples, or load the matrix for SQL. Reads NCBI's RNA-seq counts (human) or the study's Series Matrix (arrays). Pass study and at least one of genes, features, or stage. Set group_by to get statistics per group. Every probe of a gene is returned separately. Series Matrix values are whatever the submitter deposited, often logged: read columnDefinitions and dataProcessing before comparing. In a two-channel array a value is a ratio, and columnDefinitions says of which channel over which. When a study has neither source, the result lists the submitter's tables for ncbigeo_read_file.",
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
 
   errors: [
@@ -110,15 +119,16 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     {
       reason: 'unknown_attribute',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'where or group_by names a key the study lacks',
+      when: 'where, group_by, or attributes names a key the study lacks',
       recovery: 'Use an attribute key from the message.',
       thrownBy: 'service',
     },
     {
       reason: 'ambiguous_attribute',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Both channels of a two-channel study have the attribute',
-      recovery: 'Use one of the two keys in the message, starting with ch1: or ch2:.',
+      when: 'A name fits several keys: both channels of a two-channel study have it, or the keys differ only in accents or typographic signs',
+      recovery:
+        'Use one of the keys in the message as it stands there, starting with ch1: or ch2: in a two-channel study.',
       thrownBy: 'service',
     },
     {
@@ -126,7 +136,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       code: JsonRpcErrorCode.ValidationError,
       when: 'A value is not a GEO accession of the kind the input takes',
       recovery:
-        'Pass the kind the message names: study takes a GSE, samples and groups take GSMs, and platform takes a GPL from ncbigeo_get_study.',
+        'Pass the kind the message names: study takes a GSE, samples and groups take GSMs, and platform takes a GPL from ncbigeo_get_study. That tool also finds the study of a GSM.',
       thrownBy: 'service',
     },
     {
@@ -182,7 +192,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       code: JsonRpcErrorCode.ServiceUnavailable,
       when: 'This deployment has no SQL tables',
       recovery:
-        'This deployment has no SQL tables. Call again without stage and page the results instead.',
+        'This deployment has no SQL tables. Call again without stage, and name the rows to read in genes or features.',
       thrownBy: 'service',
     },
     {
@@ -209,14 +219,14 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       .max(100)
       .optional()
       .describe(
-        'Gene symbols, aliases, locus tags such as YFL039C, NCBI Gene IDs, or Ensembl gene IDs. A number is always a Gene ID.',
+        'Gene symbols, aliases, locus tags such as YFL039C, NCBI Gene IDs, or Ensembl gene IDs. A number is always a Gene ID. On microRNA arrays also mature microRNAs, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene; microRNAs on each row says what the row measures.',
       ),
     features: z
       .array(z.string())
       .max(200)
       .optional()
       .describe(
-        'Row IDs exactly as the matrix writes them, such as the probe ID 201746_at. A featureId from an earlier call works.',
+        'Row IDs exactly as the matrix writes them, such as the probe ID 201746_at. A featureId from an earlier call works. When no row has the ID, featureIdExamples shows how the matrix writes them.',
       ),
     values: z
       .union([z.literal(''), z.enum(VALUE_TYPES).describe('A kind of value.')])
@@ -241,7 +251,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       .max(3)
       .optional()
       .describe(
-        'Attribute keys to group samples by, from attributes[] in ncbigeo_get_study or ncbigeo_get_samples. Several keys cross, as in tissue by infection.',
+        'Attribute keys to group samples by, from attributes[] in ncbigeo_get_study or ncbigeo_get_samples. Several keys cross, as in tissue by infection. Values that differ only in accents, spacing, or typographic signs are one group. Letter case keeps values apart, since GG, Gg, and gg are genotypes.',
       ),
     groups: z
       .array(
@@ -256,6 +266,12 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       .optional()
       .describe(
         'Your own groups instead of group_by, for groups that only sample titles name. Example: [{"name": "mock", "samples": ["GSM4996084", "GSM4996085"]}]',
+      ),
+    attributes: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Attribute keys to return for each sample and in commonAttributes, in this order, from attributes[] in ncbigeo_get_study or ncbigeo_get_samples. Default: every attribute. where, group_by, and stage still cover every one.',
       ),
     include_values: z
       .boolean()
@@ -318,6 +334,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     );
     type Answer = Partial<ExpressionOutput> & Pick<ExpressionOutput, 'available'>;
     const answer = (parts: Answer): ExpressionOutput => {
+      if (target && !parts.staged) notices.add('Nothing was staged.');
       notices.write(ctx);
       return {
         study,
@@ -331,6 +348,11 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       };
     };
 
+    // Without samples no attribute, platform, or sample asked for can be in the study.
+    if (sheet.samples.length === 0) {
+      const about = `${await describeEmptySheet(study, gaps, ctx)} ${NO_MATRIX}`;
+      return answer({ available: false, ...(await findAlternative(study, about, gaps, ctx)) });
+    }
     if (platform && (await notInStudy(study, sheet, [platform], ctx)).length > 0) {
       throw ctx.fail(
         'platform_not_in_study',
@@ -352,11 +374,16 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     const selected = sheets
       .select(sheet, { where, ...(wanted && { samples: wanted }) })
       .filter((sample) => !platform || sample.platform === platform);
-    const groups = groupBy
-      ? groupByAttributes(sheet, selected, groupBy)
-      : listed.length > 0
-        ? listedGroups(listed)
-        : undefined;
+    const byAttribute = groupBy && groupByAttributes(sheet, selected, groupBy);
+    const groups = byAttribute?.groups ?? (listed.length > 0 ? listedGroups(listed) : undefined);
+    // What the answer shows of the samples. A sheet without samples has no attributes, so any name would fail.
+    const shownSheet = {
+      ...sheet,
+      attributes: chooseAttributes(
+        sheet.attributes,
+        sheet.samples.length > 0 ? clean(input.attributes) : undefined,
+      ),
+    };
     const chosen = chooseMatrices(located, values);
     if (chosen.length === 0) {
       const unknown = gapInMatrices(gaps, values);
@@ -374,7 +401,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       }
       const about = kinds
         ? `The Series Matrix has no values. NCBI's counts are there: pass ${kinds} as values.`
-        : 'This study has no matrix with values.';
+        : NO_MATRIX;
       return answer({
         available: false,
         ...(await findAlternative(study, about, gaps, ctx)),
@@ -415,7 +442,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     const request = {
       query: { genes, features },
       lookups,
-      sheet,
+      sheet: shownSheet,
       groups,
       includeValues: input.include_values ?? !groups,
       limit,
@@ -428,9 +455,14 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     const answers = await readMatrices(assigned, request, gaps, ctx);
 
     addSampleNotices(selected, assigned, groups, notices);
+    if (byAttribute) addSpellingNotices(byAttribute, notices);
     addMatrixNotices(answers, target !== undefined, notices);
     const staged = target && (await staging.finish(target, ctx));
-    const matrices = answers.map(({ matrix }) => matrix);
+    const unresolved = [
+      ...answers.flatMap((own) => own.unresolved),
+      ...unknownFeatures(features, answers),
+    ];
+    const matrices = answers.map((own) => withRowIds(own, unresolved));
     const isTooLarge = matrices.every(({ status }) => status === 'too_large');
     const alternative =
       isTooLarge &&
@@ -452,10 +484,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       ...alternative,
       ...(hasMoreRows && { nextOffset: end }),
       ...(hasMoreSamples && { nextSampleOffset: sampleEnd }),
-      unresolved: [
-        ...answers.flatMap(({ unresolved }) => unresolved),
-        ...unknownFeatures(features, answers),
-      ],
+      unresolved,
       ...(staged && { staged }),
     });
   },

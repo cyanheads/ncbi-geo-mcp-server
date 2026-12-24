@@ -18,11 +18,13 @@ import {
   addCellNotices,
   addFileNotices,
   addGeneNotices,
+  addIdentifierNotice,
   addMatchNotices,
 } from '@/mcp-server/tools/file-notices.js';
 import { askedFiles, openFiles } from '@/mcp-server/tools/file-reads.js';
 import { readPage } from '@/mcp-server/tools/file-rows.js';
 import {
+  addNoSamplesNotices,
   joinMatches,
   matchFile,
   organismsOf,
@@ -94,7 +96,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
       code: JsonRpcErrorCode.NotFound,
       when: 'No file could be read, and none for an outage',
       recovery:
-        'The message gives the reason for each file, and the address of one that is too large, to download it.',
+        'Act on the reason the message gives for each file: take names from ncbigeo_list_files, and download a file that is too large from its URL in the message.',
     },
     {
       reason: 'upstream_unavailable',
@@ -174,13 +176,13 @@ export const readFileTool = tool('ncbigeo_read_file', {
       .max(100)
       .optional()
       .describe(
-        "Keep rows for any of these genes: symbols, aliases, locus tags, NCBI Gene IDs, or Ensembl gene IDs of the study's organisms. Finds a gene by every identifier NCBI has for it, so Cyp2b10 finds ENSMUSG00000030483. With contains, a row has to pass both.",
+        "Keep rows for any of these genes: symbols, aliases, locus tags, NCBI Gene IDs, or Ensembl gene IDs of the study's organisms. Finds a gene by every identifier NCBI has for it, so Cyp2b10 finds ENSMUSG00000030483. MicroRNAs too, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene. With contains, a row has to pass both.",
       ),
     contains: z
       .string()
       .optional()
       .describe(
-        'Keep rows with this text in any cell, ignoring case. With genes, a row has to pass both.',
+        'Keep rows with this text in any cell, ignoring case and accents. With genes, a row has to pass both.',
       ),
     columns: z
       .array(z.string())
@@ -302,12 +304,21 @@ export const readFileTool = tool('ncbigeo_read_file', {
       notices,
     );
     addMatchNotices(match, notices);
+    await addNoSamplesNotices(stacked, sheets, notices, gaps, ctx);
     if (search) addGeneNotices(search, notices);
+    const totalRows = stacked.reduce((sum, { rowCount }) => sum + rowCount, 0);
+    addIdentifierNotice(
+      search,
+      contains,
+      { matchedRows: page.matched, totalRows },
+      columns,
+      notices,
+    );
     const identifierWarnings = joinNoted(
       stacked.flatMap((table) => table.identifierWarnings ?? []),
     );
     addCellNotices(stacked, columns, identifierWarnings, notices);
-    const staged = target && (await staging.finish(target, ctx));
+    const staged = target?.tables.length ? await staging.finish(target, ctx) : undefined;
     notices.write(ctx);
 
     const isLeftOut = selected.length === 0 && columns.length > shown.length;
@@ -319,11 +330,12 @@ export const readFileTool = tool('ncbigeo_read_file', {
         match.unmatchedSamples.length > columnsShown);
     return {
       files: fileEntries(stacked, differ, refused, shown),
-      columns: shown.map(({ name, type, role, idType, sum, missing, textCells }) => ({
+      columns: shown.map(({ name, type, role, idType, examples, sum, missing, textCells }) => ({
         name,
         type,
         role,
         ...(idType && { idType }),
+        ...(examples && { examples }),
         ...(sum !== undefined && { sum }),
         missing,
         ...(textCells && { textCells }),
@@ -332,7 +344,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
       truncated: isLeftOut || isMatchCut,
       shownColumns: [...(isStacked ? STACK_COLUMNS : []), ...shown.map(({ name }) => name)],
       rows: page.rows,
-      totalRows: stacked.reduce((sum, { rowCount }) => sum + rowCount, 0),
+      totalRows,
       matchedRows: page.matched,
       offset: input.offset,
       ...nextOffset(input.offset, page.rows.length, page.matched),
