@@ -1,19 +1,25 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.cyanheads/ncbi-geo-mcp-server",
-  "description": "Find NCBI GEO studies and samples, see how samples are grouped, and read gene expression values.",
+  "description": "Search NCBI GEO studies and samples, read gene expression by sample or group, open submitted tables.",
   "repository": {
     "url": "https://github.com/cyanheads/ncbi-geo-mcp-server",
     "source": "github"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://ncbi-geo.caseyjhand.com/mcp"
+    }
+  ],
   "packages": [
     {
       "registryType": "npm",
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@cyanheads/ncbi-geo-mcp-server",
       "runtimeHint": "npx",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "environmentVariables": [
         {
           "name": "MCP_LOG_LEVEL",
@@ -66,7 +72,7 @@
       "registryBaseUrl": "https://registry.npmjs.org",
       "identifier": "@cyanheads/ncbi-geo-mcp-server",
       "runtimeHint": "npx",
-      "version": "0.1.1",
+      "version": "0.2.0",
       "environmentVariables": [
         {
           "name": "MCP_TRANSPORT_TYPE",

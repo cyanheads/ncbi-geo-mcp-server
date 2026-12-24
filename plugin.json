@@ -1,8 +1,8 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "ncbi-geo-mcp-server",
-  "version": "0.1.1",
-  "description": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
+  "version": "0.2.0",
+  "description": "Search NCBI GEO (Gene Expression Omnibus) studies and samples, read gene expression by sample or group, and open submitted data tables via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",
     "email": "casey@caseyjhand.com",

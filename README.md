@@ -1,13 +1,13 @@
 <div align="center">
   <h1>@cyanheads/ncbi-geo-mcp-server</h1>
-  <p><b>Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.</b>
-  <div>9 Tools • <code>ncbigeo_dataframe_drop</code> is off by default</div>
+  <p><b>Search NCBI GEO (Gene Expression Omnibus) studies and samples, read gene expression by sample or group, and open submitted data tables via MCP. STDIO or Streamable HTTP.</b>
+  <div>9 Tools (+1 opt-in)</div>
   </p>
 </div>
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.1.1-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/ncbi-geo-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/ncbi-geo-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/ncbi-geo-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
+[![Version](https://img.shields.io/badge/Version-0.2.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/ncbi-geo-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/ncbi-geo-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/ncbi-geo-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
@@ -19,133 +19,170 @@
 
 </div>
 
+<div align="center">
+
+**Public Hosted Server:** [https://ncbi-geo.caseyjhand.com/mcp](https://ncbi-geo.caseyjhand.com/mcp)
+
+</div>
+
 ---
 
 ## Overview
 
-Functional-genomics studies and samples from NCBI's Gene Expression Omnibus (GEO). Search them, see which sample belongs to which group, read values by gene, and load sample sheets and tables into SQL. Runs as a stdio process or a local Streamable HTTP server. No API key is needed.
-
-Which values can be read depends on the study:
-
-| Study | What `ncbigeo_get_expression` reads | Otherwise |
-|:---|:---|:---|
-| Human RNA-seq that NCBI has computed counts for (none released in 2025 or later) | NCBI's counts: `tpm`, `fpkm`, `raw_count` | — |
-| Studies whose Series Matrix holds numbers, mostly arrays | The Series Matrix, up to 300 MB compressed: the values the submitter deposited | — |
-| Everything else, including other organisms' RNA-seq | Nothing | A table the submitter deposited, if there is one, through `ncbigeo_read_file` |
-
-- Series Matrix and submitter values can be raw, normalized, or logged. Read the submitter's column definitions and processing notes before comparing them.
-- The server computes group statistics and runs no differential-expression test. For that, it links NCBI's raw count file and GEO2R where they exist.
-- GEO has no index of which studies measured or changed a gene. Search by condition, then read the gene.
-- Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files are listed with a URL and not read. Raw reads are in SRA.
-
-GEO is a public NCBI repository, and submitters may claim rights in some records. Cite the accession and its publication.
+More than 300,000 gene expression and other functional-genomics studies from NCBI's Gene Expression Omnibus (GEO). Find studies by disease, tissue, or paper, compare a gene across a study's sample groups, and query sample sheets and deposited tables with SQL. No API key needed.
 
 ### Tools
 
 | Tool | Description |
 |:---|:---|
-| `ncbigeo_search_studies` | Find studies by topic, organism, assay, sample attributes, platform, paper, people, dates, size, or available data |
-| `ncbigeo_search_samples` | Find samples across studies by their traits, counted by study or listed |
-| `ncbigeo_get_study` | Get one study: its record, what its samples vary by, and which data can be read |
-| `ncbigeo_get_samples` | Get the sample sheet of a study or of a list of samples |
-| `ncbigeo_get_expression` | Read values for genes across a study's samples or groups, or load the matrix for SQL |
-| `ncbigeo_list_files` | List the files of a study or sample, with size, date, URL, and which tool reads each |
-| `ncbigeo_read_file` | Read a submitter's table, with its columns matched to samples |
-| `ncbigeo_dataframe_describe` | Describe the SQL tables staged on a canvas |
-| `ncbigeo_dataframe_query` | Run a read-only SQL `SELECT` over staged tables |
-| `ncbigeo_dataframe_drop` | Delete a staged table (off by default) |
+| `ncbigeo_search_studies` | Find studies by topic, organism, assay, paper, author, date, size, or the data they hold |
+| `ncbigeo_search_samples` | Find samples across studies by traits such as tissue, sex, or disease stage |
+| `ncbigeo_get_study` | Open one study: its design, what its samples differ by, and which data can be read |
+| `ncbigeo_get_samples` | Get the sample sheet, one row per sample with every attribute the submitter gave |
+| `ncbigeo_get_expression` | Read genes across a study's samples or groups, from NCBI's human RNA-seq counts or the study's array values |
+| `ncbigeo_list_files` | List the files of a study or sample, with sizes, URLs, and the tool that reads each |
+| `ncbigeo_read_file` | Read a submitter's CSV, TSV, or Excel table, with its columns matched to samples |
+| `ncbigeo_dataframe_describe` | Describe the tables loaded for SQL: columns, row counts, and sources |
+| `ncbigeo_dataframe_query` | Run a read-only SQL `SELECT` (DuckDB) over the loaded tables |
+| `ncbigeo_dataframe_drop` | Delete a loaded table (off by default) |
 
-### Skills
+The [`ncbi-geo-guide`](./skills/ncbi-geo-guide/SKILL.md) agent skill ships with the server: what to check before comparing values or counting samples.
 
-| Skill | Description |
-|:---|:---|
-| [`ncbi-geo-guide`](./skills/ncbi-geo-guide/SKILL.md) | Checks to make before drawing a conclusion from GEO data: readable values, groups named only in titles, logged or raw, disagreeing probes, failed samples, unmatched table columns |
+### Example
 
-The server serves it to MCP clients at `skill://ncbi-geo-guide/SKILL.md`.
+Does COL1A1 rise with liver fibrosis? Give `ncbigeo_get_expression` a study, a gene, and the attribute to group its samples by:
+
+```json
+{ "study": "GSE135251", "genes": ["COL1A1"], "group_by": ["fibrosis stage"] }
+```
+
+The answer has statistics for each stage, here from the liver biopsies of 206 people with fatty liver disease and 10 controls:
+
+| Fibrosis stage | Samples | Mean TPM | Median TPM |
+|:---|---:|---:|---:|
+| 0 | 46 | 3.1 | 2.5 |
+| 1 | 48 | 5.1 | 3.0 |
+| 2 | 54 | 9.3 | 5.0 |
+| 3 | 54 | 9.4 | 6.6 |
+| 4 | 14 | 12.6 | 9.3 |
 
 ## Capability reference
 
 ### `ncbigeo_search_studies` <sub>tool</sub>
 
-- At least one filter: `query` (Entrez syntax works), `organism`, `study_type`, `attributes`, `platform`, `publication` (PMID, DOI, or doi.org URL), `author`, `institute`, `file_types`, release dates, sample counts, or `data` (`standard_matrix`, `ncbi_counts`); 20 studies by default, up to 500 a page, newest release first
-- `attributes` and `institute` match the submitter's whole wording, so a miss often means another spelling: put the word in `query`
-- Returns `total`, the search as Entrez read it (`queryAsRead`), and per study its types, organisms, sample count, platforms, PubMed IDs, and file types; summaries only with `include_summary`
+- Takes at least one filter: `query` (words or Entrez syntax), `organism`, `study_type`, `platform`, `attributes`, `author`, `institute`, `file_types`, release dates, or sample counts
+- `publication` takes a PMID, PMCID, or DOI, alone or in its URL, and finds the studies GEO links to that paper
+- `data` keeps studies that `ncbigeo_get_expression` can read: `ncbi_counts` for NCBI's RNA-seq counts, `standard_matrix` for those or array values
+- Returns 20 studies by default and up to 500 a page, newest release first; `include_summary` adds their summaries
+- `attributes` and `institute` match the submitter's whole wording. When one finds nothing, put the word in `query`
+- GEO has no index of which studies measured or changed a gene. Search by condition, then read the gene
 
 ---
 
 ### `ncbigeo_search_samples` <sub>tool</sub>
 
-- At least one of `attributes`, `source`, `query`, `studies` (up to 200), or `platform`; every `attributes` entry must hold for the same sample. List the alternatives a submitter might use, such as names `["Sex", "gender"]`
-- `view: "studies"` (default) reads 5,000 matching samples a call and counts them by study (`complete: false` marks a minimum; continue with `scan_from`); `view: "samples"` lists them. 20 rows by default, up to 2,000
-- With `study_type`, only the newest 10,000 studies of that type are searched; `studyScope.complete` says whether that was all of them
-- Results carry no attributes: pass the accessions to `ncbigeo_get_samples`
+- Takes at least one of `attributes`, `source` (tissue or cell), `query`, `studies` (up to 200), or `platform`; organism, assay, and dates narrow it further
+- Each `attributes` entry lists names and values a submitter might use, such as `{"names": ["Sex", "gender"], "values": ["female", "F"]}`. A sample has to match every entry
+- Values match whole, without ranges or wildcards: for ages over 60, list 61, 62, and so on
+- `view: "studies"` (default) counts matches by study, 5,000 samples a call. `complete: false` marks a minimum, and `scan_from` reads on
+- `view: "samples"` lists the samples; `ncbigeo_get_samples` has their attributes. Either view returns 20 rows by default, up to 2,000
+- With `study_type`, the newest 10,000 studies that fit are searched; `studyScope.complete` says whether that was all
 
 ---
 
 ### `ncbigeo_get_study` <sub>tool</sub>
 
-- Takes a GSE accession; a GSM or GDS resolves to its study. `outcome` is `found`, `private` (with the release date), `deleted` (with the date), `not_found`, or `several_studies` (with candidates)
-- Returns the record, SuperSeries links, the attributes that describe the samples (`varies` marks those that separate them; 20 values each by default, up to 1,000), the matrices and whether each is `readable`, up to 25 study-level submitter tables, file types, and signs of single-cell data
-- A part that could not be read is named in `gaps`
+- Takes a GSE accession; a GSM or GDS resolves to its study
+- Returns the study's design, the attributes that separate its samples (`varies: true`), the matrices that are `readable`, which samples have NCBI counts, and up to 25 of the submitter's study-level tables
+- Lists 20 values per attribute by default, up to 1,000, and the span (`numeric`) of an attribute whose values are numbers
+- `reanalysisOf` and `reanalyzedBy` name the studies and samples that share its data. A study that reanalyzes others can list no samples of its own
+- `outcome` is `found`, `private` (with the release date), `deleted` (with the date), `not_found`, or `several_studies` (with candidates)
 
 ---
 
 ### `ncbigeo_get_samples` <sub>tool</sub>
 
-- `study`, `samples` (up to 1,000 GSMs; without `study` the first 500 are read, from up to 100 studies, and the rest return in `deferred`), or both; narrow with `where` and `contains`
-- One row per sample with every attribute the submitter gave, 50 rows by default and up to 1,000; `include` adds `protocols`, `processing`, `files`, or `identifiers` (SRA experiment and BioSample)
-- Keys of a two-channel array start with `ch1:` or `ch2:`, and which channel is the reference differs by study. Group labels are sometimes only in titles
-- Samples that could not be shown are listed in `unavailable` with a `state`; `stage: true` loads every matched sample into a SQL table
+- Takes a `study`, up to 1,000 `samples` (GSM), or both. Without a study, at most 500 are read and the rest return in `deferred`
+- Returns 50 rows by default, up to 1,000; `where` (attribute values) and `contains` (text) filter them, ignoring case and accents, and `attributes` picks the keys to return
+- `include` adds `protocols`, `processing`, `files`, or `identifiers`: the BioSample, the SRA experiment, and its public runs (SRR), which hold the raw reads
+- Some studies name their groups only in sample titles. In a two-channel array study, attribute keys start with `ch1:` or `ch2:`
+- `unavailable` lists samples that could not be shown, each with its `state`; `stage: true` loads the matched samples for SQL
 
 ---
 
 ### `ncbigeo_get_expression` <sub>tool</sub>
 
-- `study` plus at least one of `genes` (up to 100: symbols, aliases, locus tags, NCBI Gene IDs, Ensembl gene IDs), `features` (up to 200 row or probe IDs), or `stage`
-- Group with `group_by` (up to 3 attribute keys, at most 100 groups) or your own `groups`; per group and over all selected samples: n, missing, mean, median, standard deviation, minimum, maximum, on values as published. Per-sample values are left out once grouped unless `include_values` is set
-- Every probe of a gene is its own row; 25 rows per matrix (up to 100) and 50 samples' values (up to 500) a page
-- `values` picks `tpm`, `fpkm`, `raw_count` (NCBI's), or `submitter` (the Series Matrix); in a two-channel array each value is a ratio, and `columnDefinitions` says which channel is over which
-- An input without a row is in `unresolved` with a reason. `not_measured` means no row maps to the gene, not zero expression; `not_checked` means a gene table could not be read
-- A matrix over 300 MB compressed or 1 GB unpacked is `too_large`; one SQL load holds up to 40 million values and 8,000 samples. When no matrix has values, `available` is `false` and `guidance` says where to look
+Where a study's values come from, and which tool reads them:
+
+| Source | Covers | Values | Read with |
+|:---|:---|:---|:---|
+| NCBI's RNA-seq counts | More than 27,000 human studies, almost all released by August 2024 | `tpm`, `fpkm`, `raw_count` | `ncbigeo_get_expression` |
+| GEO's Series Matrix | More than 80,000 other studies, mostly arrays | `submitter`, as deposited | `ncbigeo_get_expression` |
+| Submitter tables | Any other study with one, mouse RNA-seq included | As deposited | `ncbigeo_read_file` |
+
+Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files are not read. `ncbigeo_list_files` gives their download URLs.
+
+- Takes a `study` plus `genes` (up to 100), `features` (up to 200 row or probe IDs), or `stage`. A gene can be a symbol, alias, locus tag, NCBI Gene ID, or Ensembl gene ID. On microRNA arrays it can also be a mature microRNA's miRBase name or accession (`hsa-miR-21-5p`)
+- `group_by` takes up to 3 attribute keys and makes at most 100 groups; `groups` takes up to 50 lists of samples you name yourself. `attributes` picks the keys returned for each sample
+- Returns n, missing, mean, median, standard deviation, minimum, and maximum. Single values are left out of grouped results unless `include_values` is set
+- Runs no differential-expression test; `geo2rUrl` links GEO's own page for one, where the study has it
+- Each probe of a gene is its own row. A page holds 25 rows per matrix (up to 100) and the values of 50 samples (up to 500), those with a value first
+- Submitter values can be raw, normalized, or logged, and two-channel arrays hold ratios: read `columnDefinitions` and `dataProcessing` before comparing
+- `unresolved` says why an input has no row. `not_measured` means the matrix lacks the gene, which is not zero expression. For an unknown row ID, `featureIdExamples` shows how the matrix writes them
+- A matrix over 300 MB compressed or 1 GB unpacked is `too_large`. `stage: true` loads up to 40 million values and 8,000 samples for SQL
 
 ---
 
 ### `ncbigeo_list_files` <sub>tool</sub>
 
-- `study` or `sample`; `level` selects the study's own files with NCBI's counts and the Series Matrix (`study`, default), the per-sample files (`sample`), or `all`; filter by `types` and `name_contains`; 50 files by default, up to 3,000
-- Each file has a size, date, and, unless it exists only inside an archive, a download URL; `readWith` names the tool that reads it, `notReadableBecause` says why none does
+- Takes a `study` or a `sample`. `level` picks the study's own files with NCBI's counts and the Series Matrix (`study`, default), the per-sample files (`sample`), or `all`
+- `types` and `name_contains` filter the list; 50 files by default, up to 3,000
+- `readWith` names the tool that reads a file, and `notReadableBecause` says why none does. A file that only an archive holds has no URL of its own
 
 ---
 
 ### `ncbigeo_read_file` <sub>tool</sub>
 
-- CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not, by file name or URL; up to 200 names, of which the first 50 are read and the rest returned in `deferred`. Per-sample files with matching columns stack into one table
-- Returns rows as deposited (25 by default, up to 1,000), 50 columns unless `columns` or `column_limit` says otherwise (up to 5,000), each column's role, the sample it belongs to, and whole-file sums that leave out count rows for reads given to no gene
-- Filter rows with `genes` (up to 100) or `contains`; `sheet` and `header_row` handle workbooks and odd headers. Columns are matched to samples from their headers, without guessing at near matches, and the unmatched ones are reported
-- One call reads up to 100 MB of text files as stored (200 MB unpacked); a workbook can be up to 30 MB (400 MB unpacked). A table can have up to 50,000 columns, and has to start within the first 10,000 lines
+- Takes up to 200 file names or URLs and reads the first 50; the rest return in `deferred`. Per-sample files with matching columns stack into one table
+- Reads CSV, TSV, TXT, BED-style, XLSX, and XLS, gzipped or not. `sheet` picks a workbook sheet, and `header_row` corrects a header read wrong
+- Returns 25 rows by default (up to 1,000) and 50 columns (up to 5,000); `genes` (up to 100, microRNA names and accessions included), `contains`, and `columns` narrow the table, and `stage: true` loads it for SQL
+- Each column comes with its role, identifier columns with `examples` to search for, and number columns with a whole-file sum (the library size, for counts). `sampleMatch` ties columns to samples and lists the ones it could not match
+- One call reads up to 100 MB of text files (200 MB unpacked). A workbook can be up to 30 MB, and a table up to 50,000 columns wide
 
 ---
 
 ### `ncbigeo_dataframe_describe` <sub>tool</sub>
 
-- Takes the `canvas_id` a `stage` call returned, and optionally one `table`; no tool lists canvases, so keep the ID
-- Columns with their DuckDB types and the submitter's own names, row counts, source study, platform, file, and value type, and when the canvas expires; 50 columns per table by default, up to 5,000
+- Takes the `canvas_id` of a set of loaded tables: `staged.canvasId` in the answer to any call with `stage: true`. Keep it, since no tool lists them
+- Returns each table's row count, source, and columns, with DuckDB types and the submitter's own names; 50 columns per table by default, up to 5,000
+- Tables expire 24 hours after they were last used
 
 ---
 
 ### `ncbigeo_dataframe_query` <sub>tool</sub>
 
-- One read-only `SELECT` (DuckDB, up to 50,000 characters) over the tables of a `canvas_id`; `DESCRIBE` and `SUMMARIZE` of one table work too. Files and settings are not readable
-- 100 rows by default, up to 10,000; `truncated: true` means more follow. A reply holds at most 8 MB and 2,000 columns, else it fails `result_too_large`
-- SQL that builds more than 100,000 characters of text or lists from one row, or is very long once `*` and aliases are written out, is refused with what to change
-- Attribute columns are text (use `TRY_CAST`), and `COUNT` and other 64-bit integers come back as strings. Two queries run at a time; one that waits 20 seconds fails `rate_limited`
+- Takes a `canvas_id` and one `SELECT` of up to 50,000 characters; `DESCRIBE` and `SUMMARIZE` of one table work too
+- Returns 100 rows by default, up to 10,000; `truncated: true` means more follow. An answer over 8 MB or 2,000 columns fails `result_too_large`
+- Attribute columns are text, so numbers need `TRY_CAST`, which turns a value such as `56 years` into NULL. `COUNT` and other 64-bit integers come back as strings
+- Functions that read files or settings are refused, as is SQL that would build very long texts or lists
+
+With the raw counts of GSE164073 loaded (`values: "raw_count"`, `stage: true`), this gives counts per million by group:
+
+```sql
+SELECT s.ch1_infection, avg(c.value / t.column_total * 1e6) AS mean_cpm, count(*) AS n
+FROM gse164073_raw_count c
+JOIN gse164073_totals t USING (gsm)
+JOIN gse164073_samples s USING (gsm)
+WHERE c.symbol = 'IFIT1'
+GROUP BY ALL
+```
 
 ---
 
 ### `ncbigeo_dataframe_drop` <sub>tool</sub>
 
-- Off unless `NCBIGEO_DATAFRAME_DROP_ENABLED=true`; tables otherwise expire with their canvas
-- Deletes one table, with its `_wide` table or view; `dropped: false` when nothing matched
+- Registered only with `NCBIGEO_DATAFRAME_DROP_ENABLED=true`; tables otherwise expire on their own
+- Takes a `canvas_id` and a `table`, and deletes the table with its `_wide` partner; `dropped: false` means nothing matched
 
 ## Features
 
@@ -153,21 +190,29 @@ Built on [`@cyanheads/mcp-ts-core`](https://github.com/cyanheads/mcp-ts-core): s
 
 GEO-specific:
 
-- Reads NCBI's E-utilities, Datasets gene API, GEO record viewer, and GEO file server
-- Maps genes to matrix rows through NCBI's gene data and platform annotation, or the submitter's platform table
-- Requests are paced per NCBI host, and one tool call has 50 seconds, queue waits and retries included
-- DuckDB SQL over sample sheets, matrices, and submitter tables; put several studies on one canvas and join them
+- Reads NCBI directly (E-utilities, the Datasets gene API, GEO's record viewer and file server), with no index to download first
+- Finds a gene's rows through NCBI's gene records and platform annotation, then through the submitter's platform table
+- Loads sample sheets, matrices, and submitter tables into DuckDB; pass the same `canvas_id` again to join several studies
+- Paces requests to each NCBI host and gives a tool call 50 seconds
+- Callers of one HTTP server share its NCBI queues, two large file reads, and two SQL queries at a time; a wait over 20 seconds fails `rate_limited` with `retryAfter`
 
 Agent-friendly output:
 
-- Partial answers say what is missing: `gaps` names each part that could not be read, and an outage is never returned as an empty result
-- Distinct outcomes for distinct next steps: `private`, `deleted`, and `not_found` records; `not_measured`, `not_checked`, and `unknown_gene` inputs
-- By default a count over its cap is served at the cap with a notice; paged results carry `nextOffset`
-- Text written by submitters is marked as data, not instructions; email addresses in record text are removed, and file contents are returned as deposited
+- Partial answers: `gaps` names each part that could not be read, and an outage is never returned as an empty result
+- Typed outcomes: `private`, `deleted`, and `not_found` records; `not_measured`, `not_checked`, and `unknown_gene` inputs
+- Double counting: a notice names a SuperSeries, which repeats the samples of its parts, `sharedWith` lists studies that hold the same samples, and `reanalysisOf` and `reanalyzedBy` link reanalyses
+- Limits: a count over its cap is served at the cap with a notice, and paged results carry `nextOffset`
+- Submitter text is marked as data, not instructions. Email addresses are removed from record text, while file contents are returned as deposited
 
 ## Getting started
 
-Add it to Claude Code:
+Connect to the hosted instance, no install:
+
+```sh
+claude mcp add --transport http ncbi-geo-mcp-server https://ncbi-geo.caseyjhand.com/mcp
+```
+
+Or run it locally. Add it to Claude Code:
 
 ```sh
 claude mcp add ncbi-geo-mcp-server -- npx -y @cyanheads/ncbi-geo-mcp-server
@@ -186,9 +231,15 @@ For other clients, add this to the MCP config file:
 }
 ```
 
-An [NCBI API key](https://www.ncbi.nlm.nih.gov/account/settings/) in `NCBI_API_KEY` raises NCBI's search limit from 3 to 10 requests per second (`-e NCBI_API_KEY=your-key`, or an `env` entry).
+Then ask something like:
 
-The Claude Desktop `.mcpb` bundle ships without DuckDB, so SQL tables are off there: `stage` and the dataframe tools are not available. For Docker or a source build, see [Running the server](#running-the-server).
+- Which GEO studies have synovial tissue from women with rheumatoid arthritis?
+- Find the GEO data behind PMID 34022129 and compare IFIT1 between infected and mock samples in each tissue.
+- Load the GSE31210 sample sheet and count relapses by pathological stage and smoking status.
+
+An optional [NCBI API key](https://www.ncbi.nlm.nih.gov/account/settings/) in `NCBI_API_KEY` raises NCBI's search limit from 3 to 10 requests per second (`-e NCBI_API_KEY=your-key`, or an `env` entry).
+
+The Claude Desktop bundle comes without SQL: `stage` and the dataframe tools are off there. For Docker or a source build, see [Running the server](#running-the-server).
 
 ## Configuration
 
@@ -256,6 +307,8 @@ Requires [Bun v1.4.4](https://bun.sh/) or higher (or Node.js v24+).
 docker run --rm -p 3010:3010 ghcr.io/cyanheads/ncbi-geo-mcp-server:latest
 ```
 
+The MCP endpoint is then `http://localhost:3010/mcp`.
+
 The image defaults to HTTP transport, stateless session mode, and logs to `/var/log/ncbi-geo-mcp-server`. To run it over stdio from an MCP client, use `"command": "docker"` with `"args": ["run", "-i", "--rm", "-e", "MCP_TRANSPORT_TYPE=stdio", "ghcr.io/cyanheads/ncbi-geo-mcp-server:latest"]`. To build locally, `docker build -t ncbi-geo-mcp-server .`; OpenTelemetry peer dependencies are installed by default — build with `--build-arg OTEL_ENABLED=false` to omit them.
 
 ## Project structure
@@ -290,3 +343,5 @@ bun run test
 ## License
 
 This project is licensed under the Apache 2.0 License. See the [LICENSE](./LICENSE) file for details.
+
+GEO data has its own terms: NCBI [places no restrictions](https://www.ncbi.nlm.nih.gov/geo/info/disclaimer.html) on its use, but submitters may claim rights in what they deposited. Cite the accession and its publication.

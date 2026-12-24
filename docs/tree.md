@@ -1,6 +1,6 @@
 # ncbi-geo-mcp-server - Directory Structure
 
-Generated on: 2026-12-24 12:52:53
+Generated on: 2026-12-24 21:11:19
 
 ```text
 ncbi-geo-mcp-server/
@@ -25,6 +25,7 @@ ncbi-geo-mcp-server/
 │   └── settings.json
 ├── changelog/
 │   ├── 0.1.x/
+│   ├── 0.2.x/
 │   └── template.md
 ├── docs/
 │   └── design.md
@@ -177,14 +178,18 @@ ncbi-geo-mcp-server/
 │   │       ├── file-table-format.ts
 │   │       ├── file-table-output.ts
 │   │       ├── gene-rows.ts
+│   │       ├── gene-tables.ts
 │   │       ├── greek-names.ts
 │   │       ├── inputs.ts
 │   │       ├── matrix-file.ts
+│   │       ├── mtx-labels.ts
 │   │       ├── no-match.ts
+│   │       ├── no-samples.ts
 │   │       ├── notices.ts
 │   │       ├── sample-format.ts
 │   │       ├── sample-groups.ts
 │   │       ├── sample-rows.ts
+│   │       ├── sample-runs.ts
 │   │       ├── search-inputs.ts
 │   │       ├── search-notices.ts
 │   │       ├── search-output.ts
@@ -192,6 +197,7 @@ ncbi-geo-mcp-server/
 │   │       ├── search-sample-views.ts
 │   │       ├── shared-output.ts
 │   │       ├── sheet-lookup.ts
+│   │       ├── stem-loops.ts
 │   │       ├── study-data.ts
 │   │       ├── study-format.ts
 │   │       ├── study-lookup.ts
@@ -219,7 +225,9 @@ ncbi-geo-mcp-server/
 │   │   ├── entrez/
 │   │   │   ├── entrez-service.ts
 │   │   │   ├── field-tags.ts
+│   │   │   ├── publication.ts
 │   │   │   ├── query-builder.ts
+│   │   │   ├── sra-runs.ts
 │   │   │   └── study-types.ts
 │   │   ├── files/
 │   │   │   ├── cells.ts
@@ -242,11 +250,14 @@ ncbi-geo-mcp-server/
 │   │   ├── genes/
 │   │   │   ├── gene-service.ts
 │   │   │   ├── human-gene-table.ts
+│   │   │   ├── microrna-names.ts
+│   │   │   ├── microrna-rows.ts
 │   │   │   └── platform-annotation-service.ts
 │   │   ├── geo/
 │   │   │   ├── attributes.ts
 │   │   │   ├── curated-groups.ts
 │   │   │   ├── matrix-header.ts
+│   │   │   ├── numeric-span.ts
 │   │   │   ├── record-service.ts
 │   │   │   ├── sample-sheet-service.ts
 │   │   │   └── soft-parser.ts
@@ -291,6 +302,7 @@ ncbi-geo-mcp-server/
 │   │   │   ├── unknown-organism.json
 │   │   │   └── yeast-strain.json
 │   │   ├── eutils/
+│   │   │   ├── efetch-sra-runinfo.csv
 │   │   │   ├── elink-pubmed-gds-none.json
 │   │   │   ├── elink-pubmed-gds.json
 │   │   │   ├── esearch-gds-bad-range.json
@@ -350,6 +362,7 @@ ncbi-geo-mcp-server/
 │   │   ├── open-tables.ts
 │   │   ├── search-answers.ts
 │   │   ├── services.ts
+│   │   ├── sra-answers.ts
 │   │   ├── staged-data.ts
 │   │   ├── submitter-files.ts
 │   │   ├── tool-calls.ts
@@ -373,6 +386,7 @@ ncbi-geo-mcp-server/
 │   │   │   ├── entrez-service.test.ts
 │   │   │   ├── field-tags.test.ts
 │   │   │   ├── query-builder.test.ts
+│   │   │   ├── sra-runs.test.ts
 │   │   │   └── study-types.test.ts
 │   │   ├── files/
 │   │   │   ├── cells.test.ts
@@ -392,11 +406,14 @@ ncbi-geo-mcp-server/
 │   │   ├── genes/
 │   │   │   ├── gene-service.test.ts
 │   │   │   ├── human-gene-table.test.ts
+│   │   │   ├── microrna-names.test.ts
+│   │   │   ├── microrna-rows.test.ts
 │   │   │   └── platform-annotation-service.test.ts
 │   │   ├── geo/
 │   │   │   ├── attributes.test.ts
 │   │   │   ├── curated-groups.test.ts
 │   │   │   ├── matrix-header.test.ts
+│   │   │   ├── numeric-span.test.ts
 │   │   │   ├── record-service.test.ts
 │   │   │   ├── sample-sheet-service.test.ts
 │   │   │   └── soft-parser.test.ts
@@ -433,16 +450,20 @@ ncbi-geo-mcp-server/
 │   │   ├── count-limit.test.ts
 │   │   ├── dataframe-errors.test.ts
 │   │   ├── dataframe-page.test.ts
+│   │   ├── expression-micrornas.test.ts
 │   │   ├── file-genes.test.ts
 │   │   ├── file-link.test.ts
+│   │   ├── file-micrornas.test.ts
 │   │   ├── file-samples.test.ts
 │   │   ├── file-stacks.test.ts
 │   │   ├── file-stage.test.ts
 │   │   ├── gene-rows.test.ts
 │   │   ├── inputs.test.ts
 │   │   ├── matrix-file.test.ts
+│   │   ├── mtx-labels.test.ts
 │   │   ├── notices.test.ts
 │   │   ├── sample-groups.test.ts
+│   │   ├── sample-runs.test.ts
 │   │   ├── shared-output.test.ts
 │   │   ├── study-data.test.ts
 │   │   ├── study-matrices.test.ts

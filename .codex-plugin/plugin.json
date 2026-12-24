@@ -1,7 +1,7 @@
 {
   "name": "ncbi-geo-mcp-server",
-  "version": "0.1.1",
-  "description": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
+  "version": "0.2.0",
+  "description": "Search NCBI GEO (Gene Expression Omnibus) studies and samples, read gene expression by sample or group, and open submitted data tables via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",
     "email": "casey@caseyjhand.com",
@@ -34,7 +34,7 @@
   "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
     "displayName": "ncbi-geo-mcp-server",
-    "shortDescription": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
+    "shortDescription": "Search NCBI GEO (Gene Expression Omnibus) studies and samples, read gene expression by sample or group, and open submitted data tables via MCP. STDIO or Streamable HTTP.",
     "longDescription": "Search the NCBI Gene Expression Omnibus for functional-genomics studies and samples, see what each study compared and which samples belong to which group, and read values by gene. Values come from NCBI's RNA-seq counts for human studies, where it has computed them, and from the Series Matrix of array studies, with statistics for each group. For other studies, read the tables the submitter deposited, with columns matched to samples where their headers allow. Sample sheets, matrices, and tables can be loaded into DuckDB and queried with SQL. Submitter values may be raw, normalized, or logged, and no differential-expression test is run. No API key is needed; an NCBI key raises the request rate.",
     "developerName": "cyanheads",
     "category": "research",
