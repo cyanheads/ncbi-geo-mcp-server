@@ -18,7 +18,7 @@
  *
  * - A route takes one reply, or a list to give in turn; the last one repeats. The newest route that fits a request
  *   answers it, so a test can replace one of its `beforeEach`.
- * - Replies other than a plain body: {@link status}, {@link stalled}, {@link brokenOff}, {@link unreachable}.
+ * - Replies other than a plain body: {@link status}, {@link unreadable}, {@link stalled}, {@link brokenOff}, {@link unreachable}.
  * - After each test, a request no route fits and a body that was neither read to its end nor cancelled are failures.
  *   An unread body holds one of its host's four request slots.
  * @module tests/helpers/ncbi-router
@@ -82,6 +82,12 @@ export function status(code: number, headers: Record<string, string> = {}): Repl
   return () => new Response('upstream says no', { status: code, headers });
 }
 
+/** A file whose headers can be read, while a request for its content fails with `code`. */
+export function unreadable(code: number): Reply {
+  return (request) =>
+    request.method === 'HEAD' ? new Response(null, { status: 200 }) : status(code)(request);
+}
+
 /** A host that accepts the request and never answers. */
 export const stalled: Reply = ({ signal }) =>
   new Promise((_resolve, reject) => {
@@ -140,6 +146,7 @@ function fileReply(content: Body, { chunkBytes, headers = {}, modified }: FileOp
       if (value === '') all.delete(name);
       else all.set(name, value);
     }
+    if (request.method === 'HEAD') return new Response(null, { headers: all });
     let at = 0;
     // In several pieces, since the streams on the way buffer one each and would swallow a small body unread.
     const size = chunkBytes ?? Math.max(1, Math.ceil(part.byteLength / 16));
@@ -194,7 +201,7 @@ export interface NcbiRouter {
     params: Record<string, string>,
     json: object | ((params: Record<string, string>) => object) | readonly Reply[],
   ): void;
-  /** A file of the static host, by its path under `/geo/`. Honors `Range`. */
+  /** A file of the static host, by its path under `/geo/`. Honors `Range` and `HEAD`. */
   file(path: string, body: Answers<Body>, options?: FileOptions): void;
   /** A path of the static host that answers 404. */
   missing(path: string): void;

@@ -49,7 +49,8 @@ export interface NcbiHttp {
   ): Promise<T>;
   /**
    * A file under GEO's static root, by URL or by path from that root. A missing file is `undefined` with
-   * `allow404`, and `upstream_unavailable` without. `range` is the header value: `bytes=0-65535`.
+   * `allow404`, and `upstream_unavailable` without. `range` is the header value: `bytes=0-65535`. With `headOnly`
+   * the answer has headers and no body.
    *
    * The body holds one of the host's four request slots until it is read to its end or cancelled, so cancel one
    * you stop reading: `body.cancel()`, or leave a `for await` over it. It fails with `call_timed_out` when the
@@ -57,7 +58,7 @@ export interface NcbiHttp {
    */
   staticFile(
     url: string,
-    opts: { range?: string; allow404?: boolean },
+    opts: { range?: string; allow404?: boolean; headOnly?: boolean },
     ctx: Context,
   ): Promise<Response | undefined>;
   /** The record viewer, which answers 200 for missing records too. The body follows the rules of {@link NcbiHttp.staticFile}. */

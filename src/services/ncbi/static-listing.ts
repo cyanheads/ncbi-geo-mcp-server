@@ -1,20 +1,28 @@
 /**
- * @fileoverview Files on GEO's static host, from its directory pages and each study's `filelist.txt`.
+ * @fileoverview Files on GEO's static host, from its directory pages, each study's `filelist.txt`, and the headers of NCBI's count files.
  * @module services/ncbi/static-listing
  */
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import { getServices, type StaticListing } from '@/services/services.js';
 import { accessionStub, staticDirectory } from './accession.js';
-import { isoDate } from './dates.js';
+import { isoDate, modifiedDate } from './dates.js';
 import { ExpiringCache } from './expiring-cache.js';
 import { STATIC_HOST, STATIC_URL } from './hosts.js';
+import { contentLength } from './read-body.js';
 import { retryRead } from './retry-read.js';
 import type { RemoteFile } from './types.js';
 import { incompleteAnswer, unrecognizedAnswer } from './upstream-errors.js';
 
 const HOUR_MS = 60 * 60 * 1000;
 const FILE_LIST = 'filelist.txt';
+
+/** What follows the study in the names of NCBI's count files. A study has all three or none. */
+const RAW_COUNTS = '_raw_counts_GRCh38.p13_NCBI.tsv.gz';
+const NORMALIZED_COUNTS = [
+  '_norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz',
+  '_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz',
+];
 
 /** Upper-cased extension, without a compression suffix: `CSV` for `counts.csv.gz`. `OTHER` when the name has none. */
 export function fileType(name: string): string {
@@ -23,21 +31,22 @@ export function fileType(name: string): string {
   return (extension.exec(plain) ?? extension.exec(name))?.[1]?.toUpperCase() ?? 'OTHER';
 }
 
-/** Builds the listing service. Its cache holds what was found; a missing directory is asked for again. */
+/** Builds the listing service. Its cache holds what was found; a missing directory or file is asked for again. */
 export function createStaticListing(): StaticListing {
   const listings = new ExpiringCache<RemoteFile[]>({ maxAgeMs: HOUR_MS, maxEntries: 500 });
 
-  /** Reads and parses the text at `path`, once an hour. */
+  /** Asks for `path` once an hour. */
   async function listing(
     path: string,
-    parse: (text: string) => RemoteFile[],
     ctx: Context,
+    { headOnly, read }: { headOnly?: true; read: (response: Response) => Promise<RemoteFile[]> },
   ): Promise<RemoteFile[] | undefined> {
     const known = listings.get(path);
     if (known) return [...known];
     const files = await retryRead(`list ${path}`, ctx, async () => {
-      const response = await getServices().http.staticFile(path, { allow404: true }, ctx);
-      return response && parse(await response.text());
+      const options = { allow404: true, ...(headOnly && { headOnly }) };
+      const response = await getServices().http.staticFile(path, options, ctx);
+      return response && read(response);
     });
     // A caller may sort or cut what it gets, so the cache keeps an array of its own.
     if (files) listings.set(path, [...files]);
@@ -46,7 +55,14 @@ export function createStaticListing(): StaticListing {
 
   const directory: StaticListing['directory'] = (path, ctx) => {
     const folder = path.endsWith('/') ? path : `${path}/`;
-    return listing(folder, (html) => parseDirectory(html, folder), ctx);
+    const read = async (page: Response) => parseDirectory(await page.text(), folder);
+    return listing(folder, ctx, { read });
+  };
+
+  /** One file by its name: itself, or nothing when it is not there. */
+  const named = async (folder: string, name: string, ctx: Context): Promise<RemoteFile[]> => {
+    const read = async (response: Response) => [describeFile(response, folder, name)];
+    return (await listing(`${folder}${name}`, ctx, { headOnly: true, read })) ?? [];
   };
 
   return {
@@ -54,12 +70,19 @@ export function createStaticListing(): StaticListing {
 
     fileList(study, ctx) {
       const folder = staticDirectory({ kind: 'GSE', id: study }, 'suppl');
-      return listing(`${folder}${FILE_LIST}`, (text) => parseFileList(text, folder), ctx);
+      const read = async (list: Response) => parseFileList(await list.text(), folder);
+      return listing(`${folder}${FILE_LIST}`, ctx, { read });
     },
 
     async ncbiCounts(study, ctx) {
-      const files = await directory(`rnaseq_counts/${accessionStub(study)}/`, ctx);
-      return files?.filter(({ name }) => name.startsWith(`${study}_`)) ?? [];
+      // By name, since the page of this folder, which holds a thousand studies, can take NCBI over a minute.
+      const folder = `rnaseq_counts/${accessionStub(study)}/`;
+      const raw = await named(folder, `${study}${RAW_COUNTS}`, ctx);
+      if (raw.length === 0) return [];
+      const normalized = await Promise.all(
+        NORMALIZED_COUNTS.map((suffix) => named(folder, `${study}${suffix}`, ctx)),
+      );
+      return [...normalized.flat(), ...raw];
     },
   };
 }
@@ -93,6 +116,20 @@ function placeIn(folder: string, name: string): Pick<RemoteFile, 'level' | 'orig
     level: gsm ? 'sample' : 'study',
     origin: submitted ? 'submitter' : 'ncbi',
     ...(gsm && { gsm }),
+  };
+}
+
+/** A file from the headers of its answer, which give its exact size. */
+function describeFile(response: Response, folder: string, name: string): RemoteFile {
+  const sizeBytes = contentLength(response);
+  const date = modifiedDate(response);
+  return {
+    name,
+    type: fileType(name),
+    ...placeIn(folder, name),
+    ...(sizeBytes !== undefined && { sizeBytes }),
+    ...(date && { date }),
+    url: `${STATIC_URL}${folder}${name}`,
   };
 }
 

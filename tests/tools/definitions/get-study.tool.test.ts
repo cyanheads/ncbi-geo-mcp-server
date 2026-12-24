@@ -6,10 +6,11 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { getStudyTool } from '@/mcp-server/tools/definitions/get-study.tool.js';
+import { serveCounts } from '../../helpers/expression-data.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
 import {
-  countsFolder,
+  countPath,
   serveStudy,
   summaries,
   summary,
@@ -50,7 +51,7 @@ function serveAlzheimer(): void {
   ncbi.viewer({ acc: 'GSE1297', targ: 'self' }, fixtureText('viewer/GSE1297.self.txt'));
   ncbi.directory(matrixFolder('GSE1297'), [{ name: 'GSE1297_series_matrix.txt.gz' }]);
   ncbi.file(matrix, gz(fixtureText('matrix/GSE1297_series_matrix.txt')));
-  ncbi.missing(countsFolder('GSE1297'));
+  ncbi.missing(countPath('GSE1297'));
   ncbi.directory(supplFolder('GSE1297'), [
     { name: 'GSE1297_RAW.tar', size: '977' },
     { name: 'filelist.txt', size: '230' },
@@ -265,18 +266,12 @@ describe('a public study', () => {
       recordLines: ['!Series_sample_taxid = 9606'],
       withValues: false,
     });
-    ncbi.directory(countsFolder('GSE900'), [
-      { name: 'GSE900_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz', size: '1.2M' },
-    ]);
-    ncbi.file(
-      `${countsFolder('GSE900')}GSE900_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz`,
-      gz('GeneID\tGSM901\n7157\t27.96\n'),
-    );
+    serveCounts(ncbi, 'GSE900', ['GSM901'], { raw_counts: [['7157', 2796]] });
     const { data } = await getStudy({ study: 'GSE900' });
     expect(data.data?.standardMatrices).toMatchObject([
       {
         source: 'ncbi_counts',
-        valueTypes: ['tpm'],
+        valueTypes: ['raw_count'],
         hasValues: true,
         sampleCount: 1,
         samplesMissing: ['GSM902', 'GSM903'],
@@ -293,7 +288,7 @@ describe('a SuperSeries', () => {
     const samples = [{ gsm: 'GSM5862883' }, { gsm: 'GSM5862884' }];
     ncbi.viewer({ acc: 'GSE196218', targ: 'gsm' }, softSamples('GSE196218', samples));
     ncbi.missing(matrixFolder('GSE196218'));
-    ncbi.missing(countsFolder('GSE196218'));
+    ncbi.missing(countPath('GSE196218'));
     ncbi.missing(supplFolder('GSE196218'));
     ncbi.missing(`${supplFolder('GSE196218')}filelist.txt`);
     ncbi.eutils('esummary', {}, summaries([summary('GSE196218'), summary('GPL24676')]));
@@ -644,7 +639,7 @@ describe('a host that does not answer', () => {
     serveSmall();
     for (const path of [
       matrixFolder('GSE900'),
-      countsFolder('GSE900'),
+      countPath('GSE900'),
       supplFolder('GSE900'),
       `${supplFolder('GSE900')}filelist.txt`,
     ]) {

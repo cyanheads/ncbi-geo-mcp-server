@@ -35,9 +35,18 @@ export function supplFolder(gse: string): string {
   return matrixFolder(gse).replace(/matrix\/$/, 'suppl/');
 }
 
-/** The folder NCBI's count files of a study would be in. */
-export function countsFolder(gse: string): string {
-  return `rnaseq_counts/${gse.slice(0, -3)}nnn/`;
+const COUNT_FILES = {
+  norm_counts_TPM: 'norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz',
+  norm_counts_FPKM: 'norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz',
+  raw_counts: 'raw_counts_GRCh38.p13_NCBI.tsv.gz',
+} as const;
+
+export type CountKind = keyof typeof COUNT_FILES;
+export const COUNT_KINDS = Object.keys(COUNT_FILES) as CountKind[];
+
+/** Where a count file NCBI makes of a study is, under the static host's root. The server asks for the raw counts first. */
+export function countPath(gse: string, kind: CountKind = 'raw_counts'): string {
+  return `rnaseq_counts/${gse.slice(0, -3)}nnn/${gse}_${COUNT_FILES[kind]}`;
 }
 
 export interface StudySpec {
@@ -74,7 +83,7 @@ export function serveStudy(ncbi: NcbiRouter, study: StudySpec): void {
   });
   ncbi.directory(matrixFolder(gse), files);
   for (const { name, text } of files) ncbi.file(`${matrixFolder(gse)}${name}`, gz(text));
-  ncbi.missing(countsFolder(gse));
+  ncbi.missing(countPath(gse));
   ncbi.missing(supplFolder(gse));
   ncbi.missing(`${supplFolder(gse)}filelist.txt`);
 }

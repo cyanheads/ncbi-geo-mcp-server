@@ -255,30 +255,75 @@ describe('fileList', () => {
 });
 
 describe('ncbiCounts', () => {
-  const counts = (study: string) => clock.settle(services.listing.ncbiCounts(study, testContext()));
+  const COUNTS = 'rnaseq_counts/GSE164nnn/';
+  const RAW = 'GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz';
+  const TPM = 'GSE164073_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz';
+  const FPKM = 'GSE164073_norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz';
+  const counts = () => clock.settle(services.listing.ncbiCounts('GSE164073', testContext()));
+  const asked = () => ncbi.requests().map(({ method, path }) => `${method} ${path}`);
 
-  it('finds one study’s count files on the page it shares with others', async () => {
-    ncbi.file('rnaseq_counts/GSE164nnn/', fixtureText('static/rnaseq_counts-GSE164nnn.html'));
-    const files = await counts('GSE164073');
-    expect(files.map(({ name }) => name)).toEqual([
-      'GSE164073_norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz',
-      'GSE164073_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz',
-      'GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz',
-    ]);
-    expect(files[0]).toMatchObject({ origin: 'ncbi', level: 'study', type: 'TSV' });
-    expect(await counts('GSE164012')).toHaveLength(3);
-    expect(await counts('GSE164999')).toEqual([]);
-    expect(ncbi.requests()).toHaveLength(1);
+  // The router fails a test that reads the folder, whose page can take NCBI longer than a call has.
+  it('asks for the three files by name, and gives the exact size and the date of each', async () => {
+    for (const [name, content] of [
+      [RAW, 'a'.repeat(2_000_001)],
+      [TPM, 'tpm'],
+      [FPKM, 'fpkm'],
+    ] as const) {
+      // Late on the 16th in US Eastern time, by which GEO dates its files.
+      ncbi.file(`${COUNTS}${name}`, content, { modified: 'Sat, 17 Dec 2022 03:42:11 GMT' });
+    }
+    const file = (name: string, sizeBytes: number) => ({
+      name,
+      type: 'TSV',
+      level: 'study',
+      origin: 'ncbi',
+      sizeBytes,
+      date: '2022-12-16',
+      url: `${ROOT}${COUNTS}${name}`,
+    });
+    const files = [file(FPKM, 4), file(TPM, 3), file(RAW, 2_000_001)];
+    expect(await counts()).toEqual(files);
+    expect(asked().toSorted()).toEqual(
+      [FPKM, TPM, RAW].map((name) => `HEAD ${COUNTS}${name}`).toSorted(),
+    );
+
+    // Found files are kept for an hour.
+    expect(await counts()).toEqual(files);
+    expect(asked()).toHaveLength(3);
   });
 
-  it('does not take the files of a study whose number goes on', async () => {
-    ncbi.directory('rnaseq_counts/GSEnnn/', [{ name: 'GSE12_raw_counts_NCBI.tsv.gz' }]);
-    expect(await counts('GSE1')).toEqual([]);
+  it('is empty after one request for a study without counts, and asks again the next time', async () => {
+    ncbi.missing(`${COUNTS}${RAW}`);
+    expect(await counts()).toEqual([]);
+    expect(asked()).toEqual([`HEAD ${COUNTS}${RAW}`]);
+    expect(await counts()).toEqual([]);
+    expect(asked()).toHaveLength(2);
   });
 
-  it('is empty when no study of the thousand has counts', async () => {
-    ncbi.missing('rnaseq_counts/GSE1nnn/');
-    expect(await counts('GSE1234')).toEqual([]);
+  it('leaves out one of the files that is not there', async () => {
+    ncbi.file(`${COUNTS}${RAW}`, 'raw');
+    ncbi.file(`${COUNTS}${TPM}`, 'tpm');
+    ncbi.missing(`${COUNTS}${FPKM}`);
+    expect((await counts()).map(({ name }) => name)).toEqual([TPM, RAW]);
+  });
+
+  it('leaves the size and date out when the answer does not say them', async () => {
+    const headers = { 'content-length': '', 'last-modified': '' };
+    for (const name of [RAW, TPM, FPKM]) ncbi.file(`${COUNTS}${name}`, 'x', { headers });
+    const [file] = await counts();
+    expect(file).toEqual({
+      name: FPKM,
+      type: 'TSV',
+      level: 'study',
+      origin: 'ncbi',
+      url: `${ROOT}${COUNTS}${FPKM}`,
+    });
+  });
+
+  it('fails when NCBI does not answer, so that a study is not taken for one without counts', async () => {
+    ncbi.file(`${COUNTS}${RAW}`, status(500));
+    const read = outcome(services.listing.ncbiCounts('GSE164073', testContext()));
+    expect(await clock.settle(read)).toMatchObject({ data: { reason: 'upstream_unavailable' } });
   });
 });
 

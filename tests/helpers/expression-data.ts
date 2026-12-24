@@ -17,7 +17,9 @@
 
 import { gz, lines } from './fixtures.js';
 import {
-  countsFolder,
+  COUNT_KINDS,
+  type CountKind,
+  countPath,
   type StudySpec,
   type SummaryFields,
   serveStudy,
@@ -108,34 +110,21 @@ function sampleRecord(gsm: string, definitions: readonly string[]): string {
   return crlf(record);
 }
 
-const COUNT_FILES = {
-  norm_counts_TPM: 'norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz',
-  norm_counts_FPKM: 'norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz',
-  raw_counts: 'raw_counts_GRCh38.p13_NCBI.tsv.gz',
-} as const;
-
-type CountKind = keyof typeof COUNT_FILES;
-
-/** Where a count file of a study is, under the static host's root. */
-export function countPath(gse: string, kind: CountKind): string {
-  return `${countsFolder(gse)}${gse}_${COUNT_FILES[kind]}`;
-}
-
-/** NCBI's count files of a study, those that `kinds` names, each with rows of Gene IDs. */
+/** NCBI's count files of a study, those that `kinds` names, each with rows of Gene IDs. None is found without `raw_counts`. */
 export function serveCounts(
   ncbi: NcbiRouter,
   gse: string,
   gsms: readonly string[],
   kinds: Partial<Record<CountKind, readonly ValueRow[]>>,
 ): void {
-  const named = Object.keys(kinds) as CountKind[];
-  ncbi.directory(
-    countsFolder(gse),
-    named.map((kind) => ({ name: `${gse}_${COUNT_FILES[kind]}` })),
-  );
-  for (const kind of named) {
-    const table = [['GeneID', ...gsms], ...(kinds[kind] ?? [])].map((row) => row.join('\t'));
-    ncbi.file(countPath(gse, kind), gz(lines(...table)));
+  for (const kind of COUNT_KINDS) {
+    const rows = kinds[kind];
+    if (rows) {
+      const table = [['GeneID', ...gsms], ...rows].map((row) => row.join('\t'));
+      ncbi.file(countPath(gse, kind), gz(lines(...table)));
+    } else {
+      ncbi.missing(countPath(gse, kind));
+    }
   }
 }
 

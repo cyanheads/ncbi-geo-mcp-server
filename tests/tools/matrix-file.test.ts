@@ -9,9 +9,10 @@ import { readDefinitions, readMatrixFile } from '@/mcp-server/tools/matrix-file.
 import type { Gap, MatrixRef } from '@/services/ncbi/types.js';
 import { useCanvas } from '../helpers/canvas.js';
 import { testContext } from '../helpers/context.js';
-import { countPath, HUMAN_TABLE_PATH, serveNoAnnotation } from '../helpers/expression-data.js';
+import { HUMAN_TABLE_PATH, serveNoAnnotation } from '../helpers/expression-data.js';
 import { useFakeClock } from '../helpers/fake-clock.js';
 import { fixtureText, gz, lines } from '../helpers/fixtures.js';
+import { countPath } from '../helpers/geo-answers.js';
 import { useNcbi } from '../helpers/ncbi-router.js';
 import { useServices } from '../helpers/services.js';
 import { MATRIX_PATH, matrixRefOf, matrixText, sampleOf } from '../helpers/staged-data.js';

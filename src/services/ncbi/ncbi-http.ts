@@ -175,11 +175,12 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
       return stream(viewerHost, { url: `${VIEWER_URL}?${new URLSearchParams(params)}` }, ctx);
     },
 
-    async staticFile(url, { range, allow404 = false }, ctx) {
+    async staticFile(url, { range, allow404 = false, headOnly = false }, ctx) {
       const request: RequestSpec = {
         url: urlUnder(STATIC_URL, url),
         // The stored bytes, so that Content-Length and ranges count what is read.
         headers: { 'Accept-Encoding': 'identity', ...(range && { Range: range }) },
+        ...(headOnly && { method: 'HEAD' }),
         ...(allow404 && { expectedStatuses: [404] }),
       };
       try {

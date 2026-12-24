@@ -8,8 +8,8 @@ import type { MatrixRef } from '@/services/ncbi/types.js';
 import { laterCall, outcome, take, testContext } from '../../helpers/context.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz, lines } from '../../helpers/fixtures.js';
-import { summaries, summary } from '../../helpers/geo-answers.js';
-import { brokenOff, status, useNcbi } from '../../helpers/ncbi-router.js';
+import { countPath, summaries, summary } from '../../helpers/geo-answers.js';
+import { brokenOff, status, unreadable, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 
 const clock = useFakeClock();
@@ -169,7 +169,7 @@ describe('rows', () => {
 
 describe('locate', () => {
   it('leaves out a Series Matrix with an empty table', async () => {
-    ncbi.missing('rnaseq_counts/GSE272nnn/');
+    ncbi.missing(countPath('GSE272731'));
     const folder = 'series/GSE272nnn/GSE272731/matrix/';
     ncbi.directory(folder, [{ name: 'GSE272731_series_matrix.txt.gz', size: '3.0K' }]);
     ncbi.file(
@@ -181,7 +181,7 @@ describe('locate', () => {
   });
 
   it("uses the header's one organism, with a gap, when the platform's summary cannot be read", async () => {
-    ncbi.missing('rnaseq_counts/GSE1nnn/');
+    ncbi.missing(countPath('GSE1297'));
     ncbi.directory(FOLDER, [{ name: 'GSE1297_series_matrix.txt.gz', size: '1.5M' }]);
     ncbi.file(FILE, gz(matrix));
     ncbi.eutils('esummary', { id: '100000096' }, [status(400)]);
@@ -204,7 +204,7 @@ describe('locate', () => {
   /** GSE1297 as part of a study of two organisms, whose header does not say which of them this platform measures. */
   const locateMixed = () => {
     const taxId = '!Series_platform_taxid\t"9606"\n';
-    ncbi.missing('rnaseq_counts/GSE1nnn/');
+    ncbi.missing(countPath('GSE1297'));
     ncbi.directory(FOLDER, [{ name: 'GSE1297_series_matrix.txt.gz', size: '1.5M' }]);
     ncbi.file(FILE, gz(matrix.replace(taxId, `${taxId}${taxId.replace('9606', '10090')}`)));
     return clock.settle(services.matrices.locate('GSE1297', testContext()));
@@ -241,12 +241,10 @@ describe('locate', () => {
 });
 
 describe('locate, for studies with count files', () => {
-  const COUNTS = 'rnaseq_counts/GSE164nnn/';
   const SERIES = 'series/GSE164nnn/GSE164073/matrix/';
-  const TPM = `${COUNTS}GSE164073_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz`;
-  const FPKM = `${COUNTS}GSE164073_norm_counts_FPKM_GRCh38.p13_NCBI.tsv.gz`;
-  const RAW = `${COUNTS}GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz`;
-  const listing = fixtureText('static/rnaseq_counts-GSE164nnn.html');
+  const TPM = countPath('GSE164073', 'norm_counts_TPM');
+  const FPKM = countPath('GSE164073', 'norm_counts_FPKM');
+  const RAW = countPath('GSE164073');
   const tpm = fixtureText('matrix/GSE164073_norm_counts_TPM.tsv');
   const samples = ['GSM4996084', 'GSM4996085', 'GSM4996086'];
 
@@ -274,7 +272,6 @@ describe('locate, for studies with count files', () => {
 
   it("lists TPM, FPKM, and raw counts, with each file's samples, exact size, and date", async () => {
     seriesMatrix('9606');
-    ncbi.file(COUNTS, listing);
     const files = { [TPM]: gz(tpm), [FPKM]: gz(`${tpm}1\t2\t3\t4\n`), [RAW]: gz(tpm.slice(0, 80)) };
     for (const [path, body] of Object.entries(files)) {
       // Late on the 16th in US Eastern time, by which GEO dates its files.
@@ -306,25 +303,21 @@ describe('locate, for studies with count files', () => {
 
   it('reads the samples from the start of a count file, and reports the size of all of it', async () => {
     seriesMatrix('9606');
-    ncbi.file(COUNTS, listing);
     ncbi.file(FPKM, gz(tpm));
     ncbi.file(RAW, gz(tpm));
     // Not gzipped, so that its size is plain to see: 300 KB, of which the first 256 KB are asked for.
     ncbi.file(TPM, tpm.padEnd(300 * 1024, '1\t2\t3\t4\n'));
     const { matrices } = await locate();
     expect(matrices[0]).toMatchObject({ compressedBytes: 307_200, sampleIds: samples });
-    const asked = ncbi.requests('static').find(({ path }) => path === TPM);
+    const asked = ncbi.requests('static').findLast(({ path }) => path === TPM);
     expect(asked?.headers.get('range')).toBe('bytes=0-262143');
   });
 
-  it('lists the count files there are, and takes none of another study for them', async () => {
+  it('lists the count files there are', async () => {
     seriesMatrix('9606');
-    ncbi.directory(COUNTS, [
-      { name: 'GSE1640_raw_counts_GRCh38.p13_NCBI.tsv.gz' },
-      { name: 'GSE164073_raw_counts_GRCh38.p13_NCBI.tsv.gz' },
-      { name: 'GSE1640731_norm_counts_TPM_GRCh38.p13_NCBI.tsv.gz' },
-    ]);
     ncbi.file(RAW, gz(tpm));
+    ncbi.missing(TPM);
+    ncbi.missing(FPKM);
     const { matrices, gaps } = await locate();
     expect(matrices.map(({ valueType, url }) => [valueType, url])).toEqual([
       ['raw_count', `https://ftp.ncbi.nlm.nih.gov/geo/${RAW}`],
@@ -334,9 +327,8 @@ describe('locate, for studies with count files', () => {
 
   it('names a gap for the one count file it cannot read, and lists the others', async () => {
     seriesMatrix('9606');
-    ncbi.file(COUNTS, listing);
     ncbi.file(TPM, gz('GeneID\tcornea 1\tcornea 2\n7157\t1\t2\n'));
-    ncbi.file(FPKM, [status(400)]);
+    ncbi.file(FPKM, unreadable(400));
     ncbi.file(RAW, gz(tpm));
     const { matrices, gaps } = await locate();
     expect(matrices.map(({ valueType }) => valueType)).toEqual(['raw_count']);
@@ -355,9 +347,9 @@ describe('locate, for studies with count files', () => {
     );
   });
 
-  it('names a gap for a human study when the list of count files cannot be read', async () => {
+  it('names a gap for a human study when NCBI does not say whether there are count files', async () => {
     seriesMatrix('9606');
-    ncbi.file(COUNTS, [status(400)]);
+    ncbi.file(RAW, [status(400)]);
     expect(await locate()).toEqual({
       matrices: [],
       gaps: [{ part: 'NCBI counts', reason: expect.stringContaining('HTTP status 400') }],
@@ -366,13 +358,13 @@ describe('locate, for studies with count files', () => {
 
   it('names no such gap for a study of another organism, which never has count files', async () => {
     seriesMatrix('10090');
-    ncbi.file(COUNTS, [status(400)]);
+    ncbi.file(RAW, [status(400)]);
     expect(await locate()).toEqual({ matrices: [], gaps: [] });
   });
 
   it('names the gap when no matrix header says what the organism is', async () => {
     ncbi.missing(SERIES);
-    ncbi.file(COUNTS, [status(400)]);
+    ncbi.file(RAW, [status(400)]);
     expect(await locate()).toMatchObject({ matrices: [], gaps: [{ part: 'NCBI counts' }] });
   });
 

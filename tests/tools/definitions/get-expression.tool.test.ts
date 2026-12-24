@@ -11,7 +11,6 @@ import { testContext } from '../../helpers/context.js';
 import {
   type ArrayStudySpec,
   annotationPath,
-  countPath,
   ERBB2,
   type GeneSpec,
   genePath,
@@ -30,9 +29,9 @@ import {
 } from '../../helpers/expression-data.js';
 import { START, useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
-import { countsFolder, found, summaries, summary, supplFolder } from '../../helpers/geo-answers.js';
+import { countPath, found, summaries, summary, supplFolder } from '../../helpers/geo-answers.js';
 import { matrixFolder, type SampleSpec } from '../../helpers/geo-records.js';
-import { stalled, status, useNcbi } from '../../helpers/ncbi-router.js';
+import { stalled, status, unreadable, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/tool-calls.js';
 
@@ -77,7 +76,7 @@ function serveFour(study: Partial<ArrayStudySpec> = {}): void {
 function serveAlzheimer(): void {
   ncbi.directory(matrixFolder('GSE1297'), [{ name: 'GSE1297_series_matrix.txt.gz' }]);
   ncbi.file(matrixPath('GSE1297'), gz(fixtureText('matrix/GSE1297_series_matrix.txt')));
-  ncbi.missing(countsFolder('GSE1297'));
+  ncbi.missing(countPath('GSE1297'));
   ncbi.eutils('esummary', {}, summaries([summary('GSE1297', { geo2r: 'yes' }), summary('GPL96')]));
   ncbi.file(annotationPath('GPL96'), gz(fixtureText('platforms/GPL96.annot.txt')));
   ncbi.viewer({ acc: 'GSM21203', view: 'quick' }, fixtureText('viewer/GSM21203.quick.txt'));
@@ -1051,18 +1050,19 @@ describe("NCBI's counts", () => {
   });
 
   it('have no library size, and a gap, when the raw counts cannot be read', async () => {
-    const { norm_counts_TPM } = COUNTS;
-    serveSequenced({ norm_counts_TPM });
+    serveSequenced();
+    ncbi.file(countPath('GSE905'), unreadable(400));
     const missing = await getExpression({ study: 'GSE905', genes: ['TP53'] });
     expect(missing.data.matrices[0]?.samples?.[0]).not.toHaveProperty('columnTotal');
-    expect(missing.data.gaps.map(({ part }) => part)).toEqual(['column totals']);
-    // Without the samples there is no place for it, so nothing is missing.
+    const file = 'NCBI counts: GSE905_raw_counts_GRCh38.p13_NCBI.tsv.gz';
+    expect(missing.data.gaps.map(({ part }) => part)).toEqual([file, 'column totals']);
+    // Without the samples there is no place for it, so only the file itself is missing.
     const grouped = await getExpression({
       study: 'GSE905',
       genes: ['TP53'],
       group_by: ['infection'],
     });
-    expect(grouped.data.gaps).toEqual([]);
+    expect(grouped.data.gaps.map(({ part }) => part)).toEqual([file]);
   });
 
   it('show a sample they left out as missing, never as zero', async () => {
@@ -1724,7 +1724,7 @@ describe('failures', () => {
   ] as const)('of a study that is %s name it', async (page, reason, hint, inMessage) => {
     servePage(page, 'GSE900');
     ncbi.missing(matrixFolder('GSE900'));
-    ncbi.missing(countsFolder('GSE900'));
+    ncbi.missing(countPath('GSE900'));
     ncbi.eutils('esummary', {}, summaries([]));
     const answer = await getExpression({ study: 'GSE900', genes: ['TP53'] });
     expectFailure(answer, JsonRpcErrorCode.NotFound, reason, hint);
@@ -1788,8 +1788,8 @@ describe('the files behind an answer', () => {
     await getExpression({ study: 'GSE905', genes: ['TP53'], include_values: false });
     const raw = ncbi
       .requests('static')
-      .filter(({ path }) => path === countPath('GSE905', 'raw_counts'));
-    // Its header is read to know its samples.
+      .filter(({ method, path }) => method === 'GET' && path === countPath('GSE905'));
+    // Its first line is read to know its samples.
     expect(raw.map(({ headers }) => headers.has('range'))).toEqual([true]);
   });
 });

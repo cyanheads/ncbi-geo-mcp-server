@@ -7,9 +7,10 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { listFilesTool } from '@/mcp-server/tools/definitions/list-files.tool.js';
+import { serveCounts } from '../../helpers/expression-data.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, lines } from '../../helpers/fixtures.js';
-import { countsFolder, serveStudy, supplFolder } from '../../helpers/geo-answers.js';
+import { countPath, serveStudy, supplFolder } from '../../helpers/geo-answers.js';
 import { matrixFolder, softSamples } from '../../helpers/geo-records.js';
 import { ODD_TEXTS, textOf, toHtml } from '../../helpers/markdown.js';
 import { type DirectoryEntry, stalled, status, useNcbi } from '../../helpers/ncbi-router.js';
@@ -77,10 +78,9 @@ describe('the files of a study', () => {
   it('are its own, its raw archive, its Series Matrix, and the counts NCBI made', async () => {
     serveMixed();
     const counts = 'GSE900_raw_counts_GRCh38.p13_NCBI.tsv.gz';
-    ncbi.directory(countsFolder('GSE900'), [
-      { name: counts, size: '1.0M', date: '2024-05-06' },
-      { name: 'GSE901_raw_counts_GRCh38.p13_NCBI.tsv.gz' },
-    ]);
+    serveCounts(ncbi, 'GSE900', ['GSM901'], {});
+    const modified = 'Mon, 06 May 2024 18:03:00 GMT';
+    ncbi.file(countPath('GSE900'), 'c'.repeat(1_048_577), { modified });
     const { data } = await listFiles({ study: 'GSE900' });
     expect(data).toMatchObject({ total: 6, offset: 0, gaps: [] });
     expect(data).not.toHaveProperty('nextOffset');
@@ -139,8 +139,7 @@ describe('the files of a study', () => {
         type: 'TSV',
         level: 'study',
         origin: 'ncbi',
-        sizeBytes: 1_048_576,
-        sizeIsRounded: true,
+        sizeBytes: 1_048_577,
         date: '2024-05-06',
         url: `${FTP}rnaseq_counts/GSEnnn/${counts}`,
         readable: true,
@@ -571,7 +570,7 @@ describe('a record GEO does not show', () => {
       SUPPL,
       `${SUPPL}filelist.txt`,
       matrixFolder('GSE900'),
-      countsFolder('GSE900'),
+      countPath('GSE900'),
       'samples/GSMnnn/GSM901/suppl/',
     ]) {
       ncbi.missing(folder);
@@ -649,7 +648,7 @@ describe('a host that does not answer', () => {
     ['supplementary files', SUPPL],
     ['files in the raw archive', `${SUPPL}filelist.txt`],
     ['Series Matrix files', matrixFolder('GSE900')],
-    ["NCBI's count files", countsFolder('GSE900')],
+    ["NCBI's count files", countPath('GSE900')],
   ];
 
   it.each(PARTS)('leaves %s out, says so, and lists the rest', async (part, path) => {
@@ -701,7 +700,7 @@ describe('a host that does not answer', () => {
 
   it('is left behind in time for the rest of the answer when it stalls', async () => {
     serveMixed();
-    ncbi.file(countsFolder('GSE900'), stalled);
+    ncbi.file(countPath('GSE900'), stalled);
     const answer = callTool(listFilesTool, { study: 'GSE900' });
     await clock.advance(46_000);
     const { data } = await clock.settle(answer);

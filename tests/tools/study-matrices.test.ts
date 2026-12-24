@@ -18,13 +18,7 @@ import { outcome, testContext } from '../helpers/context.js';
 import { serveArrays } from '../helpers/expression-data.js';
 import { useFakeClock } from '../helpers/fake-clock.js';
 import { gz } from '../helpers/fixtures.js';
-import {
-  countsFolder,
-  serveStudy,
-  summaries,
-  summary,
-  supplFolder,
-} from '../helpers/geo-answers.js';
+import { countPath, serveStudy, summaries, summary, supplFolder } from '../helpers/geo-answers.js';
 import { matrixFolder, softStudy } from '../helpers/geo-records.js';
 import { status, useNcbi } from '../helpers/ncbi-router.js';
 import { useServices } from '../helpers/services.js';
@@ -348,7 +342,7 @@ describe('a SuperSeries with matrix files', () => {
       '!series_matrix_table_end',
     ];
     ncbi.file(path, gz(`${header.join('\n')}\n`));
-    ncbi.missing(countsFolder('GSE900'));
+    ncbi.missing(countPath('GSE900'));
     const { guidance } = await clock.settle(
       findAlternative('GSE900', 'No values.', [], testContext()),
     );
