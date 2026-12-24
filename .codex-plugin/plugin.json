@@ -1,6 +1,6 @@
 {
   "name": "ncbi-geo-mcp-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Find NCBI GEO functional-genomics studies and samples, see how samples are grouped, and read gene expression values via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",

@@ -1,6 +1,6 @@
 # ncbi-geo-mcp-server - Directory Structure
 
-Generated on: 2026-12-24 12:32:29
+Generated on: 2026-12-24 12:52:53
 
 ```text
 ncbi-geo-mcp-server/
@@ -24,6 +24,7 @@ ncbi-geo-mcp-server/
 │   ├── extensions.json
 │   └── settings.json
 ├── changelog/
+│   ├── 0.1.x/
 │   └── template.md
 ├── docs/
 │   └── design.md
@@ -456,6 +457,7 @@ ncbi-geo-mcp-server/
 ├── biome.json
 ├── bun.lock
 ├── bunfig.toml
+├── CHANGELOG.md
 ├── CLAUDE.md
 ├── devcheck.config.json
 ├── Dockerfile
