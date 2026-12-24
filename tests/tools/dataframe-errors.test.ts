@@ -62,7 +62,9 @@ describe('dataframeError', () => {
       data: { reason: 'out_of_memory' },
       cause: original,
     });
-    expect(hintOf(thrown)).toContain('Filter or aggregate each table before joining it');
+    expect(hintOf(thrown)).toBe(
+      'Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.',
+    );
   });
 
   it.each([

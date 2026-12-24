@@ -15,7 +15,7 @@ import {
   summary,
   supplFolder,
 } from '../../helpers/geo-answers.js';
-import { matrixFolder, softSamples } from '../../helpers/geo-records.js';
+import { matrixFolder, seriesMatrix, softSamples } from '../../helpers/geo-records.js';
 import { stalled, status, useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
 import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/tool-calls.js';
@@ -143,6 +143,7 @@ describe('a public study', () => {
           platform: 'GPL96',
           valueTypes: ['submitter'],
           hasValues: true,
+          readable: true,
           sampleCount: 3,
           samplesMissing: [],
           sizeBytes: gz(fixtureText('matrix/GSE1297_series_matrix.txt')).byteLength,
@@ -302,7 +303,9 @@ describe('a SuperSeries', () => {
     expect(data.notice).toContain(
       'This SuperSeries repeats the samples of GSE196215, GSE196216, GSE196217. Count them once.',
     );
-    expect(data.notice).toContain('Its parts may have one: GSE196215, GSE196216, GSE196217.');
+    expect(data.notice).toContain(
+      "The study's parts may have one to read: GSE196215, GSE196216, GSE196217.",
+    );
     expect(text).toContain('- SuperSeries of: GSE196215, GSE196216, GSE196217');
     expect(text).toContain('Standard matrices: none.');
   });
@@ -445,6 +448,20 @@ describe('what a study has to read', () => {
     expect(rows('GSE900_counts, all \\[1\\].csv.gz')).toHaveLength(1);
   });
 
+  // As in GSE116436, whose matrix is 897 MB and whose parts have matrices of their own.
+  it('says so when the matrix with values is over the read limit', async () => {
+    serveSmall();
+    const path = `${matrixFolder('GSE900')}GSE900_series_matrix.txt.gz`;
+    const headers = { 'content-length': String(301 * 2 ** 20) };
+    ncbi.file(path, gz(seriesMatrix('GSE900', two)), { headers });
+    const { data, rows } = await getStudy({ study: 'GSE900' });
+    expect(data.data?.standardMatrices).toMatchObject([{ hasValues: true, readable: false }]);
+    expect(rows('GSE900_series_matrix.txt.gz')[0]).toContain('| submitter | true | false |');
+    expect(data.notice).toBe(
+      'The matrix with values is over the 300 MB read limit: download it from its url. The study has no table to read either. ncbigeo_list_files lists every file.',
+    );
+  });
+
   it('points to the files of single samples when only those are tables', async () => {
     serveSmall({ withValues: false });
     const list = [
@@ -457,7 +474,7 @@ describe('what a study has to read', () => {
     const { data } = await getStudy({ study: 'GSE900' });
     expect(data.data?.sampleFiles).toEqual({ count: 1, totalBytes: 400 });
     expect(data.notice).toBe(
-      `${NO_MATRIX} Its tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
+      `${NO_MATRIX} The study's tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
     );
   });
 
@@ -465,7 +482,7 @@ describe('what a study has to read', () => {
     serveSmall({ withValues: false });
     const { data } = await getStudy({ study: 'GSE900' });
     expect(data.notice).toBe(
-      `${NO_MATRIX} It has no table to read either. ncbigeo_list_files lists every file.`,
+      `${NO_MATRIX} The study has no table to read either. ncbigeo_list_files lists every file.`,
     );
     expect(data.data).toMatchObject({ submitterTables: [], filesByType: [] });
     expect(data.data).not.toHaveProperty('sampleFiles');

@@ -174,7 +174,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
       when: 'The call reached its 50-second limit',
       retryable: true,
       recovery:
-        'Repeat the call with fewer samples, genes, or files, or take the file URL from ncbigeo_list_files.',
+        'Repeat the same call, since NCBI is often slow for only a moment. If that fails too, download the matrix from the url ncbigeo_get_study gives.',
       thrownBy: 'service',
     },
     {
@@ -431,6 +431,15 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     addMatrixNotices(answers, target !== undefined, notices);
     const staged = target && (await staging.finish(target, ctx));
     const matrices = answers.map(({ matrix }) => matrix);
+    const isTooLarge = matrices.every(({ status }) => status === 'too_large');
+    const alternative =
+      isTooLarge &&
+      (await findAlternative(
+        study,
+        'No matrix with these values is small enough to read here.',
+        gaps,
+        ctx,
+      ));
     const end = input.offset + limit;
     const sampleEnd = input.sample_offset + samplesShown;
     const hasMoreRows = matrices.some(({ totalFeatures = 0 }) => totalFeatures > end);
@@ -440,6 +449,7 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     return answer({
       available: true,
       matrices,
+      ...alternative,
       ...(hasMoreRows && { nextOffset: end }),
       ...(hasMoreSamples && { nextSampleOffset: sampleEnd }),
       unresolved: [

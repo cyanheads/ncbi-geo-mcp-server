@@ -23,6 +23,7 @@ import {
   organismsOf,
   processingOf,
   readSheets,
+  samplesOfColumns,
 } from '@/mcp-server/tools/file-samples.js';
 import { stageFiles } from '@/mcp-server/tools/file-stage.js';
 import { renderFileTable } from '@/mcp-server/tools/file-table-format.js';
@@ -53,12 +54,13 @@ const columnLimit = countLimit({
   field: 'column_limit',
   default: 50,
   cap: 5000,
-  description: 'Columns to describe and show when columns is not given.',
+  description:
+    'Columns to describe and show when columns is not given, and the most entries of each list in sampleMatch.',
 });
 
 export const readFileTool = tool('ncbigeo_read_file', {
   description:
-    "Read a submitter's table: CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not. Pass file names or URLs from ncbigeo_get_study or ncbigeo_list_files. Several per-sample files with matching columns stack into one table. Returns rows as deposited, what each column holds, which columns belong to which sample, and each numeric column's sum over the whole file, which is the library size of a count column.",
+    "Read a submitter's table: CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not. Pass file names or URLs from ncbigeo_get_study or ncbigeo_list_files. Several per-sample files with matching columns stack into one table. Returns rows as deposited, what each column holds, which columns belong to which sample, and each numeric column's sum over the whole file, which is the library size of a count column: rows such as __no_feature, which count reads given to no gene, are left out of it.",
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
 
   errors: [
@@ -86,7 +88,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
       code: JsonRpcErrorCode.NotFound,
       when: 'No file could be read, and none for an outage',
       recovery:
-        'The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.',
+        'The message gives the reason for each file, and the address of one that is too large, to download it.',
     },
     {
       reason: 'upstream_unavailable',
@@ -111,7 +113,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
       when: 'The call reached its 50-second limit',
       retryable: true,
       recovery:
-        'Repeat the call with fewer samples, genes, or files, or take the file URL from ncbigeo_list_files.',
+        'Repeat the call with fewer files. If one file alone takes too long, download it from the url ncbigeo_list_files gives.',
       thrownBy: 'service',
     },
     {
@@ -234,9 +236,10 @@ export const readFileTool = tool('ncbigeo_read_file', {
     if (reads.tables.length === 0) {
       if (reads.outage) throw reads.outage;
       // A line for each file, since a reason can end in a URL.
-      const problems = refused.map(
-        ({ file, outcome, reason }) => `${file.name} (${outcome}): ${reason}`,
-      );
+      const problems = refused.map(({ file, outcome, reason }) => {
+        const address = outcome === 'too_large' && file.url ? ` Download it from ${file.url}` : '';
+        return `${file.name} (${outcome}): ${reason}${address}`;
+      });
       throw ctx.fail(
         'all_files_failed',
         [['No file could be read.', ...sheets.absent].join(' '), ...problems].join('\n'),
@@ -304,7 +307,12 @@ export const readFileTool = tool('ncbigeo_read_file', {
     notices.write(ctx);
 
     const isLeftOut = selected.length === 0 && columns.length > shown.length;
-    const unmatchedColumns = match?.unmatchedColumns.slice(0, columnsShown);
+    const unmatchedColumns = match?.unmatchedColumns.slice(0, columnsShown) ?? [];
+    const unmatchedSamples = match?.unmatchedSamples.slice(0, columnsShown) ?? [];
+    const isMatchCut =
+      match !== undefined &&
+      (match.unmatchedColumns.length > columnsShown ||
+        match.unmatchedSamples.length > columnsShown);
     return {
       files: fileEntries(stacked, differ, refused, shown),
       columns: shown.map(({ name, type, role, idType, sum, missing, textCells }) => ({
@@ -317,15 +325,24 @@ export const readFileTool = tool('ncbigeo_read_file', {
         ...(textCells && { textCells }),
       })),
       totalColumns: columns.length,
-      truncated:
-        isLeftOut || (match?.unmatchedColumns.length ?? 0) > (unmatchedColumns?.length ?? 0),
+      truncated: isLeftOut || isMatchCut,
       shownColumns: [...(isStacked ? STACK_COLUMNS : []), ...shown.map(({ name }) => name)],
       rows: page.rows,
       totalRows: stacked.reduce((sum, { rowCount }) => sum + rowCount, 0),
       matchedRows: page.matched,
       offset: input.offset,
       ...nextOffset(input.offset, page.rows.length, page.matched),
-      ...(match && unmatchedColumns && { sampleMatch: { ...match, unmatchedColumns } }),
+      ...(match && {
+        sampleMatch: {
+          ...match,
+          matched: samplesOfColumns(stacked, shown),
+          matchedTotal: match.matched.length,
+          unmatchedColumns,
+          unmatchedColumnsTotal: match.unmatchedColumns.length,
+          unmatchedSamples,
+          unmatchedSamplesTotal: match.unmatchedSamples.length,
+        },
+      }),
       geneMatches: search?.matches ?? [],
       dataProcessing: processingOf(stacked, sheets),
       ...(identifierWarnings && { identifierWarnings }),

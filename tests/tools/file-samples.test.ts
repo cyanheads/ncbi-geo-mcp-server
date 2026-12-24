@@ -53,13 +53,16 @@ describe('the columns of a study’s table', () => {
         { column: 'Liver 1', gsm: 'GSM901', title: 'Liver 1' },
         { column: 'Liver 2', gsm: 'GSM902', title: 'Liver 2' },
       ],
+      matchedTotal: 2,
       unmatchedColumns: ['length'],
+      unmatchedColumnsTotal: 1,
       unmatchedSamples: [{ gsm: 'GSM903', title: 'Kidney 1' }],
+      unmatchedSamplesTotal: 1,
     });
     expect(data.notice).toBe(
       '1 column of numbers matches no sample by name. Compare them with the titles in unmatchedSamples.',
     );
-    expect(text).toContain('Number columns without a sample: `length`');
+    expect(text).toContain('Number columns without a sample, 1 of 1: `length`');
     expect(rows('GSM903')).toEqual(['| GSM903 | Kidney 1 |']);
   });
 

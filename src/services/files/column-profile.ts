@@ -46,12 +46,13 @@ export class ColumnProfile {
   readonly #dates: NotedCells = { count: 0, examples: [] };
   readonly #dateNumbers: NotedCells = { count: 0, examples: [] };
 
-  add(cell: Cell): void {
+  /** `isInSum` is false for a cell of a row that is no part of the column's total. */
+  add(cell: Cell, isInSum = true): void {
     const value = readNumber(cell);
     if (typeof value === 'number') {
       this.filled++;
       this.#numbers++;
-      this.#addToSum(value);
+      if (isInSum) this.#addToSum(value);
       if (value >= 0 && Number.isInteger(value)) this.#geneIds++;
       if (isDateNumber(value)) note(this.#dateNumbers, cell);
     } else if (value === null) {

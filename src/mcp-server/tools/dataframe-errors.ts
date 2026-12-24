@@ -18,7 +18,7 @@ function correction(error: McpError): { hint: string; reason: string } | undefin
   if (message.startsWith('Out of Memory Error')) {
     return {
       reason: 'out_of_memory',
-      hint: 'Filter or aggregate each table before joining it, and select only the columns you need.',
+      hint: 'Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.',
     };
   }
   const reason = reasonOf(error);

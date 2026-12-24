@@ -141,7 +141,11 @@ export const listFilesTool = tool('ncbigeo_list_files', {
       .array(
         remoteFileField
           .extend({
-            readable: z.boolean().describe('Whether a tool of this server opens such a file.'),
+            readable: z
+              .boolean()
+              .describe(
+                'Whether a tool of this server opens such a file, by its name and stored size. A text file that unpacks to more than 200 MB is still refused.',
+              ),
             readWith: z
               .enum(['ncbigeo_read_file', 'ncbigeo_get_expression'])
               .optional()

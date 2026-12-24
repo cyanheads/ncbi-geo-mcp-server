@@ -44,6 +44,9 @@ const UNREADABLE: ReadonlyMap<string, MatrixOutput['status']> = new Map([
   ['matrix_not_numeric', 'not_numeric'],
 ]);
 
+/** Why a file over a read limit has no values here, and how to get them. */
+export const tooLargeReason = ({ message }: Error) => `${message} Its url downloads it.`;
+
 /** The definitions of the first sample stand for its platform. A gap when its record cannot be read. */
 export async function readDefinitions(
   [first]: readonly Sample[],
@@ -99,7 +102,10 @@ export async function readMatrixFile(
       return { ...(read && { read }), ...(columnTotals && { columnTotals }) };
     } catch (error) {
       const status = UNREADABLE.get(reasonOf(error) ?? '');
-      if (status && error instanceof Error) return { status, statusReason: error.message };
+      if (status && error instanceof Error) {
+        const statusReason = status === 'too_large' ? tooLargeReason(error) : error.message;
+        return { status, statusReason };
+      }
       failure = error;
       throw error;
     }

@@ -127,6 +127,14 @@ describe('files of single samples with matching columns', () => {
     expect(data.files[1]?.columnSums).toEqual([]);
   });
 
+  it('each leave reads of no gene out of their own sum', async () => {
+    serveThree();
+    serveFile(ncbi, ONE, tsv(['Gene', 'CA01'], ['TP53', 1], ['ACTB', 100], ['no_feature', 900]));
+    const { data } = await readFile({ files: [ONE, TWO] });
+    expect(data.files.map(({ columnSums }) => columnSums?.[0]?.sum)).toEqual([101, 202]);
+    expect(data.notice).toContain('Rows that count reads given to no gene: no_feature.');
+  });
+
   it('of one file alone are the plain table, without the leading columns', async () => {
     serveThree();
     const { data } = await readFile({ files: [ONE] });
@@ -157,10 +165,19 @@ describe('files of studies', () => {
         { column: 'S1', gsm: 'GSM901', title: 'S1' },
         { column: 'S2', gsm: 'GSM902', title: 'S2' },
       ],
+      matchedTotal: 2,
       unmatchedColumns: [],
+      unmatchedColumnsTotal: 0,
       // Only the sample that neither file has a column for.
       unmatchedSamples: [{ gsm: 'GSM903', title: 'S3' }],
+      unmatchedSamplesTotal: 1,
     });
+    // The column both files call their own way is not shown, and so its samples are not either.
+    const genes = await readFile({
+      files: ['GSE900_batch1.txt', 'GSE900_batch2.txt'],
+      columns: ['Gene'],
+    });
+    expect(genes.data.sampleMatch).toMatchObject({ matched: [], matchedTotal: 2 });
   });
 
   it('are matched with the samples of their own study', async () => {
@@ -312,7 +329,7 @@ describe('files left for another call', () => {
     const answer = callTool(readFileTool, { files: [ONE, TWO] });
     await clock.advance(50_000);
     const failed = await clock.settle(answer);
-    expectFailure(failed, JsonRpcErrorCode.Timeout, 'call_timed_out', 'fewer samples, genes, or');
+    expectFailure(failed, JsonRpcErrorCode.Timeout, 'call_timed_out', 'fewer files');
   });
 });
 

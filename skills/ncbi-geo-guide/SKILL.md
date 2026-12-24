@@ -55,7 +55,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 - **Settle the scale.** Read the definition of `VALUE`, the processing notes, and `range` together. A minimum below zero means logged or centered values, or a ratio. A maximum under about 20 suggests log2 intensities, and one in the thousands suggests unlogged ones. If the three disagree, say so.
 - **Subtract logged values, divide linear ones.** The difference between two means of log2 values is a log2 fold change. Their quotient means nothing.
 - **State the direction of a two-channel ratio.** The submitter's definition says which channel is over which. With the reference on top, a high value means low expression.
-- **Scale raw counts by library size.** Divide each count by its sample's `columnTotal`, or by the column's sum in a submitter's table. TPM and FPKM are scaled already.
+- **Scale raw counts by library size.** Divide each count by its sample's `columnTotal`, or by the column's sum in a submitter's table. That sum leaves out rows such as `__no_feature` or `N_unmapped`, which count reads given to no gene. Leave them out of a sum of your own in SQL too. TPM and FPKM are scaled already.
 - **A gene with a handful of reads per sample is unmeasurable there.** Show the counts instead of a fold change.
 - **Look for failed samples.** A `columnTotal` far below the others in its group marks a poor library. Name the sample and give the result with and without it.
 - **Look at the median beside the mean.** With three samples per group one outlier moves the mean, so show the single values too.

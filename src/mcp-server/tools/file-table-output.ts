@@ -74,7 +74,7 @@ const columnField = z
       .number()
       .optional()
       .describe(
-        'Sum over every row of the file, whatever is selected: the library size of a count column. Stacked files: see columnSums.',
+        'Sum over every row of the file, whatever is selected: the library size of a count column. Rows that count reads given to no gene, such as __no_feature, are left out. Stacked files: see columnSums.',
       ),
     missing: z.number().int().describe('Cells without a value, over every row of the file.'),
     textCells: z
@@ -110,13 +110,18 @@ const sampleMatchField = z
           })
           .describe('One column and its sample.'),
       )
-      .describe('Columns whose sample is known, over the whole table.'),
+      .describe(
+        'The columns shown whose sample is known. For every column, stage the file and query the table that ends in _columns.',
+      ),
+    matchedTotal: z.number().int().describe('Columns of the whole table whose sample is known.'),
     unmatchedColumns: z
       .array(z.string())
       .describe('Columns of numbers that match no sample by name, up to column_limit.'),
+    unmatchedColumnsTotal: z.number().int().describe('How many such columns the table has.'),
     unmatchedSamples: z
       .array(z.object(sampleField).describe('One sample.'))
-      .describe('Samples of the study without a column.'),
+      .describe('Samples of the study without a column, up to column_limit.'),
+    unmatchedSamplesTotal: z.number().int().describe('How many such samples the study has.'),
     skippedAccessions: z
       .array(z.string())
       .optional()
@@ -165,7 +170,7 @@ export const fileTableOutput = z.object({
   truncated: z
     .boolean()
     .describe(
-      'true when column_limit left columns out of columns or of sampleMatch.unmatchedColumns.',
+      'true when column_limit left entries out of columns, or of unmatchedColumns or unmatchedSamples in sampleMatch.',
     ),
   shownColumns: z
     .array(z.string())

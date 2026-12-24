@@ -134,7 +134,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
       code: JsonRpcErrorCode.DatabaseError,
       when: 'The query needs more memory than one canvas has',
       recovery:
-        'Filter or aggregate each table before joining it, and select only the columns you need.',
+        'Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.',
       thrownBy: 'service',
     },
     {

@@ -57,7 +57,7 @@ function expectNoFileRead({ failure, text }: Awaited<ReturnType<typeof readFile>
     { ...(failure && { failure }), text: text.replaceAll('\\\n', '\n') },
     JsonRpcErrorCode.NotFound,
     'all_files_failed',
-    'The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.',
+    'The message gives the reason for each file, and the address of one that is too large, to download it.',
   );
 }
 
@@ -127,8 +127,11 @@ describe('a table', () => {
     expect(data.sampleMatch).toEqual({
       rule: 'sample title',
       matched: titles.map((title, n) => ({ column: title, gsm: `GSM${4_996_084 + n}`, title })),
+      matchedTotal: 6,
       unmatchedColumns: [],
+      unmatchedColumnsTotal: 0,
       unmatchedSamples: [],
+      unmatchedSamplesTotal: 0,
     });
     expect(data.dataProcessing).toEqual([
       { lines: ['Reads were counted with featureCounts.'], sampleCount: 6 },
@@ -154,7 +157,7 @@ describe('a table', () => {
     );
     expect(rows('A1BG')).toEqual(['| A1BG | 91 | 131 | 86 | 77 | 69 | 72 |']);
     for (const line of [
-      '**Columns and their samples**: 6 matched by sample title',
+      '**Columns and their samples**: 6 matched by sample title, 6 listed',
       'Number columns without a sample: none',
       'Samples without a column: none',
       '**Data processing**, 6 samples',
@@ -292,6 +295,10 @@ describe('a file that is no table', () => {
     expectNoFileRead(answer);
     expect(answer.failure?.message).toContain(
       `${COUNTS} (too_large): The file does not fit in what one call reads: 100 MB as stored`,
+    );
+    // Listing the files again would only say that it can be read by its name.
+    expect(answer.failure?.message).toMatch(
+      /Download it from https:\/\/ftp\.ncbi\.nlm\.nih\.gov\/geo\/series\/GSEnnn\/GSE900\/suppl\/GSE900_counts\.txt\.gz$/,
     );
   });
 
@@ -449,8 +456,11 @@ describe('columns', () => {
       truncated: false,
     });
     expect(namesOf(data)).toEqual(['S2', 'Gene']);
-    // The match is about the whole table.
-    expect(data.sampleMatch?.matched.map(({ column }) => column)).toEqual(['S1', 'S2']);
+    // The match is about the columns shown, and counts those of the whole table.
+    expect(data.sampleMatch).toMatchObject({
+      matched: [{ column: 'S2', gsm: 'GSM902' }],
+      matchedTotal: 2,
+    });
   });
 
   it('finds a name as people type and paste it, and prefers the one written so', async () => {
@@ -497,13 +507,49 @@ describe('column_limit', () => {
       truncated: true,
     });
     expect(data.columns).toHaveLength(1);
-    // Two columns fit no sample, and one of them is listed.
-    expect(data.sampleMatch).toMatchObject({
-      matched: [{ column: 'S1' }],
+    // One column fits a sample and is not shown. Two fit none, and one of them is listed.
+    expect(data.sampleMatch).toEqual({
+      rule: 'sample title',
+      matched: [],
+      matchedTotal: 1,
       unmatchedColumns: ['x1'],
+      unmatchedColumnsTotal: 2,
+      unmatchedSamples: [{ gsm: 'GSM902', title: 'S2' }],
+      unmatchedSamplesTotal: 1,
     });
     expect(data.notice).toContain('2 columns of numbers match no sample by name.');
     expect(text).toContain('**Columns**: 1 of 4 shown. Left out by column_limit: true.');
+  });
+
+  // As in GSE60361, where one gene in two columns came with the samples of 3,005.
+  it('holds for the samples listed as well, whichever way the columns are chosen', async () => {
+    const samples = Array.from({ length: 120 }, (_, n) => ({
+      gsm: `GSM${1000 + n}`,
+      title: `c${n}`,
+    }));
+    serveStudies(ncbi, { gse: 'GSE900', samples });
+    const titles = samples.map(({ title }) => title);
+    serveFile(ncbi, COUNTS, tsv(['Gene', ...titles], ['TP53', ...titles.map((_, n) => n)]));
+    const asked = await readFile({ files: [COUNTS], columns: ['Gene', 'c70'] });
+    expect(asked.data.sampleMatch).toMatchObject({
+      matched: [{ column: 'c70', gsm: 'GSM1070', title: 'c70' }],
+      matchedTotal: 120,
+    });
+    expect(asked.data.truncated).toBe(false);
+    expect(asked.text).toContain(
+      '**Columns and their samples**: 120 matched by sample title, 1 listed',
+    );
+    const first = await readFile({ files: [COUNTS], column_limit: 3 });
+    expect(first.data.sampleMatch?.matched.map(({ column }) => column)).toEqual(['c0', 'c1']);
+    expect(first.data.truncated).toBe(true);
+
+    // None of the 120 samples has a column here.
+    serveFile(ncbi, COUNTS, tsv(['Gene', 'x'], ['TP53', 1]));
+    const { data, text } = await readFile({ files: [COUNTS], column_limit: 5 });
+    expect(data.sampleMatch?.unmatchedSamples).toHaveLength(5);
+    expect(data.sampleMatch).toMatchObject({ matchedTotal: 0, unmatchedSamplesTotal: 120 });
+    expect(data.truncated).toBe(true);
+    expect(text).toContain('Samples without a column: 120, 5 listed');
   });
 
   it('is 50 when not given', async () => {
@@ -678,6 +724,19 @@ describe('inputs left blank', () => {
 });
 
 describe('cells that are not what they seem', () => {
+  it('count reads of no gene, which are no part of a library size', async () => {
+    serveTable(
+      tsv(['Gene', 'S1'], ['TP53', 10], ['MDM2', 20], ['__no_feature', 500], ['__ambiguous', 7]),
+    );
+    const { data, text } = await readFile({ files: [COUNTS] });
+    expect(data.columns[1]).toMatchObject({ name: 'S1', sum: 30 });
+    expect(data.rows).toContainEqual(['__no_feature', '500']);
+    expect(data.notice).toBe(
+      'Rows that count reads given to no gene: __no_feature, __ambiguous. The sums leave them out. In SQL, filter them out before adding up a column.',
+    );
+    expect(text).toContain('Rows that count reads given to no gene:');
+  });
+
   it('keep a column of numbers with some text in it, without a sum and with what the text is', async () => {
     serveTable(
       tsv(['Gene', 'S1', 'Ct'], ['TP53', 1, 21.5], ['MDM2', 2, 'Undetermined'], ['ACTB', 3, 18]),
@@ -830,7 +889,7 @@ describe('a host that does not answer', () => {
       await clock.settle(answer),
       JsonRpcErrorCode.Timeout,
       'call_timed_out',
-      'Repeat the call with fewer samples, genes, or files, or take the file URL from ncbigeo_list_files.',
+      'Repeat the call with fewer files. If one file alone takes too long, download it from the url ncbigeo_list_files gives.',
     );
   });
 

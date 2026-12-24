@@ -400,7 +400,7 @@ describe('a statement that is refused', () => {
       "SELECT string_agg(repeat('x', 1000), '') FROM range(1000000)",
       'out_of_memory',
       JsonRpcErrorCode.DatabaseError,
-      'Filter or aggregate',
+      'approx_quantile needs far less memory',
     ],
   ])('%j', async (sql, reason, code, hint) => {
     const { canvas_id } = await stageStudy();

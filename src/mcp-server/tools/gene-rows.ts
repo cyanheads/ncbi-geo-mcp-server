@@ -279,7 +279,10 @@ function kindOf(
   return genesNamedBy(featureId, tables.of(featureId), genes)[0]?.as ?? via;
 }
 
-/** The rows of each gene an input stands for, by symbol. An input has a gene for each organism of its platform. */
+/**
+ * The rows of each gene an input stands for, by symbol, or by the input where the rows go by another name than the
+ * symbol. An input has a gene for each organism of its platform.
+ */
 function rowsPerGene(
   input: string,
   rows: readonly Candidate[],
@@ -288,11 +291,16 @@ function rowsPerGene(
 ): Map<string, number> {
   const isShared = (symbol: string | undefined) =>
     genes.filter(({ gene }) => gene.symbol === symbol).length > 1;
-  const nameOf = ({ gene: { symbol, geneId } }: ResolvedGene) =>
-    symbol === undefined || isShared(symbol) ? `${symbol ?? input} (Gene ID ${geneId})` : symbol;
+  const nameOf = ({ gene: { symbol, geneId } }: ResolvedGene, shown: readonly string[]) => {
+    if (symbol === undefined || isShared(symbol)) return `${symbol ?? input} (Gene ID ${geneId})`;
+    if (shown.includes(symbol)) return symbol;
+    return genes.length > 1 ? `${input} (Gene ID ${geneId})` : input;
+  };
   const counts = new Map<string, number>();
   for (const { featureId } of rows) {
-    const named = genesNamedBy(featureId, tables.of(featureId), genes).map(nameOf);
+    const row = tables.of(featureId);
+    const shown = [featureId, ...(row?.symbols ?? [])];
+    const named = genesNamedBy(featureId, row, genes).map((gene) => nameOf(gene, shown));
     for (const name of named.length > 0 ? named : [input]) {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }

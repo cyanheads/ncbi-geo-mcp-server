@@ -137,15 +137,21 @@ function renderGenes(matches: readonly GeneMatch[]): string {
 }
 
 function renderMatch(match: SampleMatch): string {
-  const { rule, matched, unmatchedColumns, unmatchedSamples, skippedAccessions } = match;
+  const { rule, matched, matchedTotal, skippedAccessions } = match;
+  const { unmatchedColumns, unmatchedColumnsTotal, unmatchedSamples, unmatchedSamplesTotal } =
+    match;
   return blocks(
-    `**Columns and their samples**: ${matched.length} matched${rule ? ` by ${cell(rule)}` : ''}`,
+    `**Columns and their samples**: ${matchedTotal} matched${rule ? ` by ${cell(rule)}` : ''}, ${matched.length} listed`,
     table(
       ['Column', 'Sample', 'Title', 'Measure'],
       matched.map(({ column, gsm, title, measure }) => [codeCell(column), gsm, title, measure]),
     ),
-    `Number columns without a sample: ${copyableList(unmatchedColumns)}`,
-    unmatchedSamples.length > 0 ? 'Samples without a column:' : 'Samples without a column: none',
+    unmatchedColumnsTotal > 0
+      ? `Number columns without a sample, ${unmatchedColumns.length} of ${unmatchedColumnsTotal}: ${copyableList(unmatchedColumns)}`
+      : 'Number columns without a sample: none',
+    unmatchedSamplesTotal > 0
+      ? `Samples without a column: ${unmatchedSamplesTotal}, ${unmatchedSamples.length} listed`
+      : 'Samples without a column: none',
     table(
       ['Sample', 'Title'],
       unmatchedSamples.map(({ gsm, title }) => [gsm, title]),

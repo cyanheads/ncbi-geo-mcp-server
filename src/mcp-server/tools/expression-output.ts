@@ -211,7 +211,10 @@ export const expressionOutput = z.object({
   valuesAvailable: z
     .array(z.enum(VALUE_TYPES))
     .describe('Every kind of value this study has a matrix of.'),
-  guidance: z.string().optional().describe('The next step when available is false.'),
+  guidance: z
+    .string()
+    .optional()
+    .describe('The next step when available is false, or when every matrix is too large to read.'),
   candidateFiles: z
     .array(
       z

@@ -537,6 +537,52 @@ describe('a file that is no table', () => {
   });
 });
 
+describe('rows that count reads of no gene', () => {
+  const GENES = ['TP53\t10', 'MDM2\t20'];
+
+  it.each([
+    [
+      'HTSeq',
+      ['__no_feature', '__ambiguous', '__too_low_aQual', '__not_aligned', '__alignment_not_unique'],
+    ],
+    // As in GSE67835 and GSE164073, whose submitters took the underscores off.
+    ['older HTSeq', ['no_feature', 'ambiguous', 'alignment_not_unique']],
+    ['STAR', ['N_unmapped', 'N_multimapping', 'N_noFeature', 'N_ambiguous']],
+  ])(
+    'are left out of the sums, by the names of %s, and stay in the table',
+    async (_tool, unassigned) => {
+      const body = lines(...GENES, ...unassigned.map((name) => `${name}\t1000`));
+      const opened = await open(body);
+      expect(sums(opened)).toEqual([undefined, 30]);
+      expect(opened.unassignedRows).toEqual(unassigned);
+      expect(opened.rowCount).toBe(2 + unassigned.length);
+      expect((await rowsOf(opened)).at(-1)).toEqual([unassigned.at(-1), '1000']);
+    },
+  );
+
+  it('are known behind a column of row numbers, and above the genes', async () => {
+    const opened = await open(
+      lines(
+        'n,Gene,S1,S2',
+        '1,N_unmapped,500,600',
+        '2,TP53,1,2',
+        '3,MDM2,3,4',
+        '4,no_feature,70,80',
+      ),
+    );
+    expect(sums(opened).slice(2)).toEqual([4, 6]);
+    expect(opened.unassignedRows).toEqual(['N_unmapped', 'no_feature']);
+  });
+
+  it('are not genes whose names or notes resemble them', async () => {
+    const opened = await open(
+      lines('Gene\tcall\tS1', 'N_unmappedLike\tx\t1', 'TP53\tambiguous\t2', 'ambiguous-1\ty\t4'),
+    );
+    expect(sums(opened)).toEqual([undefined, undefined, 7]);
+    expect(opened.unassignedRows).toEqual([]);
+  });
+});
+
 describe('a download that goes wrong', () => {
   const BODY = lines('Gene\tS1', ...table(400, (n) => `g${n}\t1`));
 

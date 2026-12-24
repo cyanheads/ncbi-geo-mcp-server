@@ -95,6 +95,11 @@ const standardMatrixField = z
     hasValues: z
       .boolean()
       .describe('false for a Series Matrix that only describes samples, as for sequencing.'),
+    readable: z
+      .boolean()
+      .describe(
+        'Whether ncbigeo_get_expression reads it: it has values and is not over 300 MB. Download a larger one from url.',
+      ),
     sampleCount: z.number().int().describe('Samples in the file.'),
     samplesMissing: z
       .array(z.string())
@@ -113,7 +118,7 @@ const dataField = z
       .array(standardMatrixField)
       .optional()
       .describe(
-        'Files that ncbigeo_get_expression reads when hasValues is true. Absent when they could not be looked for.',
+        'Files that ncbigeo_get_expression reads when readable is true. Absent when they could not be looked for.',
       ),
     submitterTables: z
       .array(remoteFileField)

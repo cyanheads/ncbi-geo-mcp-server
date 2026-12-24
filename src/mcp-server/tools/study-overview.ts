@@ -204,17 +204,25 @@ function addNotices(
   }
 
   // A matrix that could not be looked for may still exist.
-  if (matrices.some(({ hasValues }) => hasValues) || gapInMatrices(gaps, undefined)) return;
-  const none = 'No standard matrix of this study has values.';
+  if (matrices.some(({ readable }) => readable) || gapInMatrices(gaps, undefined)) return;
+  const tooLarge = matrices.filter(({ hasValues }) => hasValues).length;
+  const none =
+    tooLarge === 0
+      ? 'No standard matrix of this study has values.'
+      : tooLarge === 1
+        ? 'The matrix with values is over the 300 MB read limit: download it from its url.'
+        : 'The matrices with values are over the 300 MB read limit: download them from their urls.';
   if (tables.length > 0) {
     notices.add(`${none} Read submitterTables with ncbigeo_read_file.`);
   } else if (parts) {
-    notices.add(`${none} Its parts may have one: ${parts}.`);
+    notices.add(`${none} The study's parts may have one to read: ${parts}.`);
   } else if (readings.files && sampleFiles.some(isReadableTable)) {
     notices.add(
-      `${none} Its tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
+      `${none} The study's tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
     );
   } else if (readings.files && readings.archive) {
-    notices.add(`${none} It has no table to read either. ncbigeo_list_files lists every file.`);
+    notices.add(
+      `${none} The study has no table to read either. ncbigeo_list_files lists every file.`,
+    );
   }
 }

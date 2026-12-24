@@ -26,6 +26,7 @@ export function tableOf(columns: TableColumn[], over: Partial<OpenTable> = {}): 
     columns,
     file: { name: 'GSE1_counts.txt.gz', type: 'TXT', level: 'study', origin: 'submitter' },
     infiniteCells: 0,
+    unassignedRows: [],
     unclearNames: new Set(),
     preamble: [],
     rowCount: 0,

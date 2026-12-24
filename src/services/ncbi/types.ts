@@ -80,12 +80,12 @@ export interface SampleSheet {
   twoChannel: boolean;
 }
 
-/** One Series Matrix file, read up to its table. */
+/** One Series Matrix file, read up to the first row of its table. */
 export interface MatrixHeader {
   compressedBytes?: number;
   fileDate?: string;
   platform: string;
-  /** 0 when the table is empty. */
+  /** 0 when the table is empty or holds blank rows alone. */
   rowCount: number;
   sampleIds: string[];
   study: string;
@@ -301,6 +301,8 @@ export interface OpenTable {
   rows(): AsyncGenerator<(string | number | null)[]>;
   sheet?: string;
   sheets?: string[];
+  /** The names of rows that count reads given to no gene, such as `__no_feature`. The sums leave them out. */
+  unassignedRows: string[];
   /** Column names that can belong to no sample: those made up for unnamed columns, and a header on several columns. */
   unclearNames: ReadonlySet<string>;
 }

@@ -101,7 +101,7 @@ export function seriesMatrix(
     ...lines,
     ...(options.table === false
       ? []
-      : ['!series_matrix_table_begin', '"ID_REF"\t"x"', '!series_matrix_table_end']),
+      : ['!series_matrix_table_begin', '"ID_REF"\t"x"', '"p1"\t1', '!series_matrix_table_end']),
     '',
   ].join('\n');
 }

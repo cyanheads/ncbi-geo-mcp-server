@@ -34,6 +34,22 @@ const EXCEL_ERROR = /^#(?:N\/A|DIV\/0!|VALUE!|REF!|NUM!|NAME\?|NULL!)$/;
 const isName = (cell: Cell | undefined) =>
   readNumber(cell) === undefined && !isNumber(cell) && !EXCEL_ERROR.test(String(cell).trim());
 
+/**
+ * Rows that HTSeq and STAR write beside the genes, for the reads they gave to none. HTSeq's start with `__`, which
+ * its older versions left out and submitters take off.
+ */
+const UNASSIGNED: ReadonlySet<string> = new Set(
+  'no_feature ambiguous too_low_aQual not_aligned alignment_not_unique N_unmapped N_multimapping N_noFeature N_ambiguous'.split(
+    ' ',
+  ),
+);
+
+/** The name of a row that counts reads given to no gene, in its first cell or after a row number; `undefined` for others. */
+export function unassignedRow([first, second]: readonly Cell[]): string | undefined {
+  const name = String((readNumber(first) === undefined ? first : second) ?? '').trim();
+  return UNASSIGNED.has(name.replace(/^__/, '')) ? name : undefined;
+}
+
 /** The last line of a table in SOFT, GEO's own format, which submitters copy along with it. */
 const TABLE_END = /^!\w+_table_end$/i;
 

@@ -94,13 +94,19 @@ export function addGeneNotices(
   }
 }
 
-/** Cells whose value is not what the submitter had. */
+/** Cells whose value is not what the submitter had, and rows that are no part of a sum. */
 export function addCellNotices(
   tables: readonly OpenTable[],
   columns: readonly FileColumn[],
   warnings: NotedCells | undefined,
   notices: Notices,
 ): void {
+  const unassigned = new Set(tables.flatMap(({ unassignedRows }) => unassignedRows));
+  if (unassigned.size > 0) {
+    notices.add(
+      `Rows that count reads given to no gene: ${[...unassigned].join(', ')}. The sums leave them out. In SQL, filter them out before adding up a column.`,
+    );
+  }
   const mixed = columns.flatMap(({ textCells }) => textCells ?? []);
   const text = joinNoted(mixed);
   if (text) {

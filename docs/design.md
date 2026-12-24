@@ -119,7 +119,7 @@ The framework puts a declared recovery on the wire only when the error carries n
 | `accession_deleted` | `NotFound` | GEO staff deleted the record; `data.deletedOn` | `GEO deleted this record on the date in the message. Search for a replacement with ncbigeo_search_studies, using the paper's PMID if you have it.` |
 | `upstream_unavailable` | `ServiceUnavailable`, `retryable` | An NCBI host failed after retries or answered with a page the server does not recognize; `data.host`, `data.part` | `NCBI did not answer, so nothing is known about this request. Repeat the same call in a minute.` |
 | `rate_limited` | `RateLimited`, `retryable` | NCBI returned 429, or the queue for that host or for large reads is longer than the call can wait; `data.retryAfter` | `Wait the number of seconds in retryAfter, then repeat the same call.` |
-| `call_timed_out` | `Timeout`, `retryable` | The call reached its 50-second limit | `Repeat the call with fewer samples, genes, or files, or take the file URL from ncbigeo_list_files.` `ncbigeo_get_expression` and `ncbigeo_read_file` use this one; each other tool names what it can shorten, and `ncbigeo_list_files`, which has nothing to shorten, says to wait a minute |
+| `call_timed_out` | `Timeout`, `retryable` | The call reached its 50-second limit | Each tool names what it can shorten. `ncbigeo_read_file`: `Repeat the call with fewer files. If one file alone takes too long, download it from the url ncbigeo_list_files gives.` Fewer genes or samples do not shorten the download of a matrix, so `ncbigeo_get_expression` says `Repeat the same call, since NCBI is often slow for only a moment. If that fails too, download the matrix from the url ncbigeo_get_study gives.` `ncbigeo_list_files`, which has nothing to shorten, says to wait a minute |
 | `canvas_unavailable` | `ServiceUnavailable` | `stage` was used and DuckDB is off, or `stage` or a dataframe tool was used and it is not installed | `This deployment has no SQL tables. Call again without stage and page the results instead.` The dataframe tools name the three tools to page |
 | `canvas_not_found` | `NotFound` | The canvas ID is unknown or expired | `Repeat the call that staged the data without canvas_id to get a new canvas.` |
 | `canvas_capacity_exhausted` | `RateLimited`, `retryable` | `stage` without `canvas_id` while the deployment's canvas limit is reached | `Pass a canvas_id you already hold, or call again without stage.` |
@@ -242,7 +242,7 @@ A sample in several studies counts once in `total` and once per study row. Rows 
 - `outcome`: `found` \| `private` \| `deleted` \| `not_found` \| `several_studies`. `guidance?`, `releaseDate?`, `deletedOn?`, `candidates?[]` (`accession`, `title`) when a GSM belongs to several studies.
 - `study?`: the `StudyRecord` fields except `sampleIds`, `platforms[]` as `{accession, title, technology, organisms[]}`, `sampleCount`, `url`.
 - `samples?`: `count`, `twoChannel`, `attributes[]` (`AttributeSummary`: `key`, `name`, `kind`, `channel?`, `spellings?`, `samplesWith`, `varies`, `distinct`, `values[] {value, count}`, `valuesOmitted`), `library[] {strategy, source, samples}`.
-- `data?`: `standardMatrices[]`, one entry per file (`source`, `platform?`, `valueTypes[]`, `hasValues`, `sampleCount`, `samplesMissing[]`, `sizeBytes`, `url`), `submitterTables[]` (the first 25 readable study-level files) with `submitterTablesTotal`, `filesByType[]` (`type`, `count`, `totalBytes`), `sampleFiles?` (`count`, `totalBytes`), `singleCellEvidence[]` (for example `library source: transcriptomic single cell (12 samples)`, `files: MTX, H5`), `geo2rUrl?`. A list of matrices, tables, or file types that could not be read is absent, with a gap, and never empty.
+- `data?`: `standardMatrices[]`, one entry per file (`source`, `platform?`, `valueTypes[]`, `hasValues`, `readable`, `sampleCount`, `samplesMissing[]`, `sizeBytes`, `url`; `readable` is `false` without values and over the 300 MB read limit), `submitterTables[]` (the first 25 readable study-level files) with `submitterTablesTotal`, `filesByType[]` (`type`, `count`, `totalBytes`), `sampleFiles?` (`count`, `totalBytes`), `singleCellEvidence[]` (for example `library source: transcriptomic single cell (12 samples)`, `files: MTX, H5`), `geo2rUrl?`. A list of matrices, tables, or file types that could not be read is absent, with a gap, and never empty.
 - `truncated`: `true` when any attribute has more values than `value_limit`. `gaps[]`, `dataNotice`.
 
 A miss is a result, not an error. `guidance` per outcome:
@@ -363,7 +363,8 @@ A GSM list is grouped with one `esummary` into the fewest studies that hold it, 
 | `values` asks for a kind the study lacks | `available: false`, `guidance`: `This study has {valuesAvailable}. Call again with one of those.` |
 | `values: submitter` on a study with NCBI counts only | `available: false`, `guidance`: `The Series Matrix has no values. NCBI's counts are there: pass {valuesAvailable} as values.`, then `candidateFiles` as for no matrix |
 | No sample matches `samples` and `where` | `available: true`, `samplesSelected: 0`, no features, and the no-match notice of `get_samples` |
-| A matrix is over a read limit | `too_large` with its size and URL; nothing from it is returned or staged |
+| A matrix is over a read limit | `too_large` with its size and URL; nothing from it is returned or staged. When every matrix is, `guidance` and `candidateFiles` say where else to look, as for a study without one: GSE116436, whose matrix is 897 MB, names its parts |
+| The table of a Series Matrix holds blank rows alone | The study has no such matrix. `!Sample_data_row_count` counts rows of the samples' own tables, which for GSE11892 and other early sequencing studies became 12.8 million blank lines, so the header is read up to the first row that is not blank |
 | A Series Matrix holds text, such as the genotype calls of GSE5082 | `not_numeric` with the first such sample and row, and its URL; it is not an outage, so no retry is asked for |
 | One matrix fails and another reads | `failed` plus a gap; the others are returned and staged |
 | All fail | `upstream_unavailable` |
@@ -381,7 +382,7 @@ A GSM list is grouped with one `esummary` into the fewest studies that hold it, 
 
 Also `unknown_attribute`, `ambiguous_attribute`, and the accession reasons.
 
-**Notices:** genes with several rows that disagree in direction are not judged; the notice says `{symbol} has {n} rows.`, for each gene of its own on a platform with several organisms. Two-channel: `Each value compares two channels. columnDefinitions holds the submitter's words on which is divided by which.` A result with `not_measured` genes says the matrix has no row for them. Others name an unused `canvas_id`, samples a matrix does not cover, a group without a selected sample, and a stage that loaded nothing.
+**Notices:** genes with several rows that disagree in direction are not judged; the notice says `{symbol} has {n} rows.`, for each gene of its own on a platform with several organisms. Where the rows go by another name than NCBI's symbol, such as `AgaP_AGAP004050` for `LOC1270904`, it uses the input. Two-channel: `Each value compares two channels. columnDefinitions holds the submitter's words on which is divided by which.` A result with `not_measured` genes says the matrix has no row for them. Others name an unused `canvas_id`, samples a matrix does not cover, a group without a selected sample, and a stage that loaded nothing.
 
 ### ncbigeo_list_files
 
@@ -397,6 +398,8 @@ Also `unknown_attribute`, `ambiguous_attribute`, and the accession reasons.
 
 **Output:** `files[]` (`RemoteFile` plus `readable`, `readWith?` (`ncbigeo_read_file`, or `ncbigeo_get_expression` for a Series Matrix or NCBI's counts), `notReadableBecause?`: `container` \| `track` \| `raw_array` \| `archive` \| `document` \| `other` \| `too_large`), `total`, `totalsByType[]` (`type`, `count`, `totalBytes`, over every match), `offset`, `nextOffset?`, `gaps[]`, `dataNotice`.
 
+`readable` goes by the name and the stored size. A text file that unpacks to more than 200 MB, as the 75 MB one of GSE72056 does, is refused only once it is read.
+
 Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `filelist.txt` gives exact bytes. A member whose name does not start with a GSM has `inArchive` and no URL.
 
 **Own errors:** `no_target` (recovery: `Pass study with a GSE accession, or sample with a GSM accession.`). `invalid_accession` says `Pass a GSE accession as study, or a GSM accession as sample.`
@@ -405,7 +408,7 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 
 ### ncbigeo_read_file
 
-> Read a submitter's table: CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not. Pass file names or URLs from ncbigeo_get_study or ncbigeo_list_files. Several per-sample files with matching columns stack into one table. Returns rows as deposited, what each column holds, which columns belong to which sample, and each numeric column's sum over the whole file, which is the library size of a count column.
+> Read a submitter's table: CSV, TSV, TXT, BED-style, XLSX, or XLS, gzipped or not. Pass file names or URLs from ncbigeo_get_study or ncbigeo_list_files. Several per-sample files with matching columns stack into one table. Returns rows as deposited, what each column holds, which columns belong to which sample, and each numeric column's sum over the whole file, which is the library size of a count column: rows such as __no_feature, which count reads given to no gene, are left out of it.
 
 | Param | Type | Notes |
 |:--|:--|:--|
@@ -420,18 +423,18 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 
 **Output:** `files[]` (`name`, `outcome`: `read` \| `unsupported_format` \| `too_large` \| `not_found` \| `columns_differ` \| `failed`, `url`, `sizeBytes`, `fileDate`, `gsm?`, `sheet?`, `sheets?[]`, `delimiter?`, `headerRow?`, `preamble[]`, `rows?`, `columnSums?[]` (`column`, `sum`), `ownHeaders?[]` (`column`, `header`), `reason?`), `columns[]` (`name`, `type`: `number` \| `text`, `role`, `idType?`, `sum?`, `missing`, `textCells?`), `totalColumns`, `truncated`, `shownColumns[]`, `rows[][]` in `shownColumns` order, `totalRows`, `matchedRows`, `offset`, `nextOffset?`, `sampleMatch?`, `geneMatches[]`, `dataProcessing[]`, `identifierWarnings?` (`count`, `examples[]`), `deferred[]`, `staged?`, `gaps[]`, `dataNotice`.
 
-- `columns[]` describes the columns shown. `truncated` is `true` when `column_limit` left some out, there or in `sampleMatch.unmatchedColumns`.
+- `columns[]` describes the columns shown. `truncated` is `true` when `column_limit` left some out, there or in `unmatchedColumns` or `unmatchedSamples` of `sampleMatch`.
 - `textCells` (`count`, `examples[]`) is on a column that is mostly numbers and still text: the cells that make it so, such as `Undetermined`, or numbers with a comma (`0,14`), which can mark decimals or thousands. It has no `sum`, and counts among the unmatched columns when no sample fits it.
 - `ownHeaders` gives each stacked file's own header for the columns named `value`.
-- `sum` and `missing` always cover the whole file, whatever `genes`, `contains`, or `limit` select. When several files stack, `sum` is absent and each file's own sums are in `files[].columnSums`.
+- `sum` and `missing` always cover the whole file, whatever `genes`, `contains`, or `limit` select. The sum leaves out the rows that HTSeq (`__no_feature`, `__ambiguous`, `__too_low_aQual`, `__not_aligned`, `__alignment_not_unique`, with or without the underscores) and STAR (`N_unmapped`, `N_multimapping`, `N_noFeature`, `N_ambiguous`) write for reads given to no gene, which can outnumber the rest: in GSE67835 they made the sum 3.3 to 3.9 times the library size. They stay in the rows and in SQL, and a notice names them. When several files stack, `sum` is absent and each file's own sums are in `files[].columnSums`.
 - `role`: `identifier`, `sample`, `statistic`, `number`, `text`; see [Submitter tables](#submitter-tables).
 - Cells of text files are returned as written, in quotes or not. Workbook number cells are numbers.
-- `sampleMatch`: the `SampleMatch` fields. Absent for files that belong to one sample, whose `gsm` comes from the file name.
+- `sampleMatch`: the `SampleMatch` fields, cut to what the call shows: `matched` for the columns shown, and at most `column_limit` entries of `unmatchedColumns` and `unmatchedSamples`, each with its total (`matchedTotal`, `unmatchedColumnsTotal`, `unmatchedSamplesTotal`). One gene in two columns of GSE60361 used to come with the samples of all 3,005. The whole match is in the staged `_columns` table. Absent for files that belong to one sample, whose `gsm` comes from the file name.
 - `geneMatches[]`: `input`, `status` (`matched` \| `no_row` \| `not_searchable` \| `ambiguous` \| `unknown_gene`), `rows`, `column?`, `identifiers?[]` (those found, which tell the rows of genes apart), `candidates?`. `no_row` means the file has no row for the gene, not zero expression. `not_searchable` means its identifiers are of a kind the server cannot map to genes, such as `AMEX60DD000001`, or one NCBI gives the gene none of, so nothing is known: use `contains`. An alias counts only when no official identifier is found, with a notice.
 - Files open one after the other, and none starts with less than 20 seconds of the call left: the rest are `deferred`. One invalid name among several is `failed`. A study or sample GEO has withdrawn is a gap, since its files can outlast its record.
 - `dataProcessing` often says what each file holds, such as raw counts or normalized values.
 
-**Own errors:** `invalid_file` (`ValidationError`; when: a name with no GSE or GSM prefix, or a URL that is not a supplementary file of a study or sample; recovery: `Pass a name or URL exactly as ncbigeo_list_files returned it.`), `unknown_sheet` (`ValidationError`; recovery: `Use a sheet name from the message.`), `unknown_column` (`ValidationError`; recovery: `Use column names from the message.`), `all_files_failed` (`NotFound`; when: no file could be read and none for an outage; the message gives each file's outcome; recovery: `The message gives the reason for each file. ncbigeo_list_files has their names, formats, and sizes.`).
+**Own errors:** `invalid_file` (`ValidationError`; when: a name with no GSE or GSM prefix, or a URL that is not a supplementary file of a study or sample; recovery: `Pass a name or URL exactly as ncbigeo_list_files returned it.`), `unknown_sheet` (`ValidationError`; recovery: `Use a sheet name from the message.`), `unknown_column` (`ValidationError`; recovery: `Use column names from the message.`), `all_files_failed` (`NotFound`; when: no file could be read and none for an outage; the message gives each file's outcome, and the URL of one that is too large; recovery: `The message gives the reason for each file, and the address of one that is too large, to download it.`).
 
 **Notices:** columns left unmatched: `{n} columns of numbers match no sample by name. Compare them with the titles in unmatchedSamples.` Columns with `textCells`: `Columns of numbers with some text in them: {n}. They have no sum, and in SQL they need TRY_CAST(column AS DOUBLE). …`, with the `replace()` to put inside it when numbers have a comma. With `skippedAccessions`: `{list} fall between this study's samples and are not listed in it. Pass them to ncbigeo_get_samples to see whether GEO deleted them.` Several sheets: `This workbook has {n} sheets; this is {name}.` Dates in an identifier column: `{n} identifiers look like dates or Excel date numbers, which usually means a gene name was converted.` Infinite values: `{n} cells hold Inf or -Inf. They count as missing in sums and are empty in SQL.`
 
@@ -454,7 +457,7 @@ Directory listings round sizes (`413K`), so `sizeIsRounded` is `true` there. `fi
 | `missing_table` | `NotFound` | `List the canvas's tables with ncbigeo_dataframe_describe, or stage the data again.` |
 | `invalid_sql` | `ValidationError` | `Fix the SQL the message names. Column names are in ncbigeo_dataframe_describe.` |
 | `sql_execution_error` | `ValidationError` | `Wrap the failing conversion in TRY_CAST, or filter out the rows the message names.` |
-| `out_of_memory` | `DatabaseError` | `Filter or aggregate each table before joining it, and select only the columns you need.` |
+| `out_of_memory` | `DatabaseError` | `Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.` |
 | `non_select_statement`, `multi_statement` | `ValidationError` | `Send exactly one SELECT statement over the staged tables.` |
 | `denied_function`, `denied_function_in_plan`, `sql_read_only`, `plan_operator_not_allowed` | `ValidationError` | `Query only the staged tables with ordinary SELECT features; files and settings are not readable.` |
 

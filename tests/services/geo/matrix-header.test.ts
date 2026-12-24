@@ -161,13 +161,28 @@ describe('readMatrixFile', () => {
     expect((await read()).header.rowCount).toBe(9);
   });
 
+  // As in GSE11892, whose 12.8 million rows say nothing, while its samples count tables of their own.
+  it('has no rows when every line of the table is blank', async () => {
+    const blank = Array.from({ length: 50_000 }, () => '""\t\t').join('\n');
+    ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO).replace('"p1"\t1', blank)));
+    const { header, samples } = await read();
+    expect(header.rowCount).toBe(0);
+    expect(samples).toHaveLength(2);
+  });
+
+  it('has rows when any come after blank ones', async () => {
+    const blank = Array.from({ length: 5_000 }, () => '""\t\t').join('\n');
+    ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO).replace('"p1"\t1', `${blank}\n"p1"\t1`)));
+    expect((await read()).header.rowCount).toBe(3);
+  });
+
   it('reads the parts of a SuperSeries', async () => {
     const lines = ['!Series_relation\t"SuperSeries of: GSE7"\t"SuperSeries of: GSE8"'];
     ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO, { lines })));
     expect((await read()).header.superSeriesOf).toEqual(['GSE7', 'GSE8']);
   });
 
-  it('ends the download where the table begins', async () => {
+  it('ends the download at the first row of the table', async () => {
     const table = Array.from({ length: 40_000 }, (_, index) =>
       createHash('sha256').update(`${index}`).digest('hex'),
     ).join('\n');

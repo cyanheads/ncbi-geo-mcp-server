@@ -13,8 +13,12 @@ import {
   upstreamUnavailable,
 } from '@/services/ncbi/upstream-errors.js';
 
-const TABLE_BEGIN = '!series_matrix_table_begin';
-const TABLE_END = '!series_matrix_table_end';
+/** The lines around the table of a Series Matrix. */
+export const TABLE_BEGIN = '!series_matrix_table_begin';
+export const TABLE_END = '!series_matrix_table_end';
+
+/** Whether a line of the table has neither an ID nor a value. */
+export const isBlankRow = (line: string) => /^[\t"]*$/.test(line);
 
 const QUOTE = 34;
 const PLUS = 43;
@@ -66,8 +70,7 @@ export async function* matrixRows(
       if (source === 'series_matrix' && line === TABLE_END) part = 'after';
       else {
         rowNumber++;
-        if (!/^[\t"]*$/.test(line))
-          yield readRow(line, positions, { source, sampleIds }, rowNumber);
+        if (!isBlankRow(line)) yield readRow(line, positions, { source, sampleIds }, rowNumber);
       }
     } else if (part === 'header') {
       positions = samplePositions(line, sampleIds);

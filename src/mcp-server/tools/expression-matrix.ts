@@ -18,7 +18,12 @@ import {
   type RowQuery,
   type Unresolved,
 } from './gene-rows.js';
-import { type MatrixReading, readDefinitions, readMatrixFile } from './matrix-file.js';
+import {
+  type MatrixReading,
+  readDefinitions,
+  readMatrixFile,
+  tooLargeReason,
+} from './matrix-file.js';
 import type { AttributeValue, SampleGroup } from './sample-groups.js';
 
 /** Matrices read side by side, so that one call does not fill the line for large files. */
@@ -158,7 +163,7 @@ async function readMatrix(
   const { compressedBytes = 0 } = ref;
   const { storedBytes } = MATRIX_FILE_LIMITS;
   if (compressedBytes > storedBytes) {
-    const statusReason = readLimitExceeded(storedBytes, compressedBytes).message;
+    const statusReason = tooLargeReason(readLimitExceeded(storedBytes, compressedBytes));
     return unread({ status: 'too_large', statusReason }, []);
   }
 

@@ -104,6 +104,7 @@ describe('standardMatrices', () => {
       source: 'ncbi_counts',
       valueTypes: ['raw_count'],
       hasValues: true,
+      readable: true,
       sampleCount: 2,
       samplesMissing: ['GSM2'],
       sizeBytes: 1_200,
@@ -134,7 +135,20 @@ describe('standardMatrices', () => {
 
   it('keeps a matrix with an empty table, and says that it has no values', () => {
     const [matrix] = standardMatrices(studyWith(), [], [header('GPL1', ['GSM1'], 0)], undefined);
-    expect(matrix).toMatchObject({ hasValues: false, valueTypes: [], sampleCount: 1 });
+    expect(matrix).toMatchObject({
+      hasValues: false,
+      readable: false,
+      valueTypes: [],
+      sampleCount: 1,
+    });
+  });
+
+  it('says that one over the read limit holds values and cannot be read', () => {
+    const large = { ...header('GPL1', ['GSM1']), compressedBytes: 301 * 2 ** 20 };
+    const [matrix] = standardMatrices(studyWith(), [], [large], undefined);
+    expect(matrix).toMatchObject({ hasValues: true, readable: false, valueTypes: ['submitter'] });
+    const largest = { ...large, compressedBytes: 300 * 2 ** 20 };
+    expect(standardMatrices(studyWith(), [], [largest], undefined)[0]?.readable).toBe(true);
   });
 
   it('is empty for a study without any', () => {

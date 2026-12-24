@@ -899,6 +899,14 @@ describe('a study with several matrices', () => {
     expect(data.gaps).toEqual([]);
     const alone = await getExpression({ study: 'GSE900', genes: ['TP53'], platform: 'GPL2' });
     expect(alone.data).toMatchObject({ available: true, matrices: [{ status: 'too_large' }] });
+    expect(alone.data.matrices[0]?.statusReason).toBe(
+      'The file is over the 300 MB read limit. Its url downloads it.',
+    );
+    // With nothing else to read, it says where else to look.
+    expect(alone.data.guidance).toBe(
+      'No matrix with these values is small enough to read here. It has no table that ncbigeo_read_file can read either. ncbigeo_list_files lists every file it has.',
+    );
+    expect(data).not.toHaveProperty('guidance');
   });
 
   it('does not count a row of the mouse gene as one of the human gene', async () => {
@@ -1197,7 +1205,7 @@ describe('a study without the values asked for', () => {
     expect(text).toContain('Status: not_numeric. The matrix holds text where values belong');
   });
 
-  it('shows a matrix of blank rows as one without a value', async () => {
+  it('has none when its matrix holds nothing but blank rows', async () => {
     serveFour({
       values: {
         GPL1: [
@@ -1207,9 +1215,13 @@ describe('a study without the values asked for', () => {
       },
     });
     const { data } = await getExpression({ study: 'GSE900', genes: ['TP53'] });
-    expect(data.matrices[0]).toMatchObject({ status: 'read', features: [] });
-    expect(data.matrices[0]).not.toHaveProperty('range');
-    expect(data.matrices[0]?.samplesWithoutValues).toHaveLength(4);
+    expect(data).toMatchObject({
+      available: false,
+      valuesAvailable: [],
+      matrices: [],
+      unresolved: [],
+    });
+    expect(data.guidance).toContain('This study has no matrix with values.');
   });
 });
 
@@ -1656,7 +1668,7 @@ describe('a host that does not answer', () => {
     const answer = callTool(getExpressionTool, { study: 'GSE900', genes: ['TP53'] });
     await untilAsked();
     await clock.advance(START.getTime() + 50_000 - Date.now());
-    const hint = 'Repeat the call with fewer samples, genes, or files';
+    const hint = 'Repeat the same call, since NCBI is often slow for only a moment.';
     expectFailure(await answer, JsonRpcErrorCode.Timeout, 'call_timed_out', hint);
   });
 

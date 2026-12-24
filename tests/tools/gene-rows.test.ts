@@ -346,6 +346,27 @@ describe('rows of an annotated platform', () => {
     expect(namesake.repeated).toEqual([['TP53 (Gene ID 22059)', 2]]);
   });
 
+  // As in GSE160666, where NCBI calls AGAP004050 `LOC1270904` and the platform `AgaP_AGAP004050`.
+  it('are counted under the name asked for when no row has the symbol NCBI gives', async () => {
+    serveAnnotation(ncbi, 'GPL1', [
+      ['a1', '1270904', 'AgaP_AGAP004050'],
+      ['a2', '1270904', 'AgaP_AGAP004050'],
+    ]);
+    const placeholder = {
+      ...tp53,
+      geneId: '1270904',
+      symbol: 'LOC1270904',
+      locusTag: 'AGAP004050',
+    };
+    const { repeated } = await rowsOf(
+      array(),
+      { genes: ['AGAP004050'] },
+      { [HUMAN]: [resolved('AGAP004050', placeholder, 'locus_tag')] },
+      ['a1', 'a2'],
+    );
+    expect(repeated).toEqual([['AGAP004050', 2]]);
+  });
+
   it('hold a gene one organism has when the other has none by that name', async () => {
     serveAnnotation(ncbi, 'GPL1', [['mm', '22059', 'Trp53']]);
     const { ids, unresolved } = await rowsOf(

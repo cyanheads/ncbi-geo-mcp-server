@@ -4,6 +4,7 @@
  */
 
 import { tableProblem } from '@/services/files/file-format.js';
+import { MATRIX_FILE_LIMITS } from '@/services/ncbi/limits.js';
 import type {
   MatrixHeader,
   MatrixRef,
@@ -16,6 +17,8 @@ import type {
 export interface StandardMatrix {
   hasValues: boolean;
   platform?: string;
+  /** Whether it has values and is under the read limit. */
+  readable: boolean;
   sampleCount: number;
   /** Absent when it is not known which samples the file should have. */
   samplesMissing?: string[];
@@ -40,6 +43,8 @@ export function standardMatrices(
 ): StandardMatrix[] {
   const size = ({ compressedBytes }: MatrixRef | MatrixHeader) =>
     compressedBytes === undefined ? {} : { sizeBytes: compressedBytes };
+  const fits = ({ compressedBytes = 0 }: MatrixRef | MatrixHeader) =>
+    compressedBytes <= MATRIX_FILE_LIMITS.storedBytes;
   const samplesOn = new Map<string, Set<string>>();
   for (const { platform, sampleIds } of headers) {
     samplesOn.set(platform, new Set([...(samplesOn.get(platform) ?? []), ...sampleIds]));
@@ -51,6 +56,7 @@ export function standardMatrices(
         source,
         valueTypes: [valueType],
         hasValues: true,
+        readable: fits(file),
         sampleCount: sampleIds.length,
         samplesMissing: without(studySamples, new Set(sampleIds)),
         ...size(file),
@@ -66,6 +72,7 @@ export function standardMatrices(
         platform,
         valueTypes: rowCount > 0 ? ['submitter'] : [],
         hasValues: rowCount > 0,
+        readable: rowCount > 0 && fits(header),
         sampleCount: sampleIds.length,
         ...(expected && {
           samplesMissing: without(

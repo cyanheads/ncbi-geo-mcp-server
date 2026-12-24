@@ -25,6 +25,7 @@ import {
   isTableEnd,
   type SourceRow,
   type TableStart,
+  unassignedRow,
   usualWidth,
 } from './table-shape.js';
 import { openText, type RowSource, textEncoding } from './text-table.js';
@@ -288,13 +289,16 @@ async function settle(
   }
 
   const profiles: ColumnProfile[] = [];
+  const unassignedRows = new Set<string>();
   let rowCount = 0;
   for await (const rows of tableRows()) {
     for (const { cells } of rows) {
       rowCount++;
+      const unassigned = unassignedRow(cells);
+      if (unassigned !== undefined) unassignedRows.add(unassigned);
       while (profiles.length < cells.length) profiles.push(new ColumnProfile());
       cells.forEach((cell, place) => {
-        profiles[place]?.add(cell);
+        profiles[place]?.add(cell, unassigned === undefined);
       });
     }
   }
@@ -329,6 +333,7 @@ async function settle(
     rowCount,
     preamble: source.textBefore(firstLine, header),
     infiniteCells,
+    unassignedRows: [...unassignedRows],
     unclearNames: named.unclear,
     ...(identifierWarnings && { identifierWarnings }),
     ...(delimiter !== undefined && { delimiter }),

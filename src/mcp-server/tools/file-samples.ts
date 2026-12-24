@@ -17,6 +17,7 @@ import type {
   UnavailableSample,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
+import type { FileColumn } from './file-columns.js';
 
 /** The study whose folder a file is in; `undefined` for a file of one sample. */
 export function studyOf({ url = '' }: RemoteFile): string | undefined {
@@ -121,15 +122,29 @@ const distinct = <T>(items: readonly T[], keyOf: (item: T) => string): T[] => [
   ...new Map(items.map((item) => [keyOf(item), item])).values(),
 ];
 
+type ColumnSample = SampleMatch['matched'][number];
+
+const distinctSamples = (matched: readonly ColumnSample[]) =>
+  distinct(matched, ({ column, gsm }) => `${gsm} ${column}`);
+
+/** The samples of the columns `shown`, by each file's own names for them. */
+export function samplesOfColumns(
+  tables: readonly MatchedTable[],
+  shown: readonly FileColumn[],
+): ColumnSample[] {
+  const matched = tables.flatMap(({ columns, match }) => {
+    const names = new Set(shown.flatMap(({ position }) => columns[position]?.name ?? []));
+    return match?.matched.filter(({ column }) => names.has(column)) ?? [];
+  });
+  return distinctSamples(matched);
+}
+
 /** What the matches of several files say together. A sample is unmatched when no file has a column for it. */
 export function joinMatches(tables: readonly MatchedTable[]): SampleMatch | undefined {
   const matches = tables.flatMap(({ match }) => match ?? []);
   const [first, ...others] = matches;
   if (!first || others.length === 0) return first;
-  const matched = distinct(
-    matches.flatMap((match) => match.matched),
-    ({ column, gsm }) => `${gsm} ${column}`,
-  );
+  const matched = distinctSamples(matches.flatMap((match) => match.matched));
   const withColumn = new Set(matched.map(({ gsm }) => gsm));
   const rules = new Set(matches.flatMap(({ rule }) => rule ?? []));
   const skipped = new Set(matches.flatMap(({ skippedAccessions = [] }) => skippedAccessions));
