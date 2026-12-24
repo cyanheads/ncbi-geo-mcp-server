@@ -419,6 +419,82 @@ describe('the columns, settled by every row', () => {
   });
 });
 
+describe('the lines before the header', () => {
+  const TABLE = 'Gene\tS1\ng1\t5';
+
+  it('are given up to the 50th, with how many there are', async () => {
+    const notes = table(60, (n) => `# note ${n + 1}`);
+    const all = await open(lines(...notes.slice(0, 50), TABLE));
+    expect(all).toMatchObject({ preamble: notes.slice(0, 50), preambleTotal: 50, headerRow: 51 });
+    // An empty line is none of them.
+    const some = await open(lines(...notes, '', TABLE));
+    expect(some).toMatchObject({ preamble: notes.slice(0, 50), preambleTotal: 60, headerRow: 62 });
+    expect(await open(lines(TABLE))).toMatchObject({ preamble: [], preambleTotal: 0 });
+  });
+
+  it('are cut after 2,000 characters, and never inside one', async () => {
+    const whole = `# ${'x'.repeat(1998)}`;
+    const halved = `# ${'x'.repeat(1997)}🧬 and more`;
+    const { preamble, preambleTotal } = await open(lines(whole, `${whole}y`, halved, TABLE));
+    expect(preamble).toEqual([whole, `${whole}…`, `# ${'x'.repeat(1997)}…`]);
+    expect(preambleTotal).toBe(3);
+  });
+
+  it('are cut alike in a workbook', async () => {
+    const notes = Array.from({ length: 60 }, (_, n) => [
+      n === 0 ? `# ${'x'.repeat(3000)}` : `# note ${n + 1}`,
+    ]);
+    const opened = await open(await xlsx({ a: [...notes, ['Gene', 'S1'], ['g1', 5]] }));
+    expect(opened.preamble).toHaveLength(50);
+    expect(opened.preamble.slice(0, 2)).toEqual([`# ${'x'.repeat(1998)}…`, '# note 2']);
+    expect(opened).toMatchObject({ preambleTotal: 60, headerRow: 61, rowCount: 1 });
+  });
+});
+
+describe('the number of columns', () => {
+  const MOST = 50_000;
+  const row = (first: string, count: number, cell: (n: number) => string | number) =>
+    [first, ...Array.from({ length: count - 1 }, (_, n) => cell(n))].join('\t');
+  const TOO_MANY = {
+    message: 'The table has more than 50,000 columns, the most this server reads.',
+    data: { reason: 'too_large' },
+  };
+
+  it('can be 50,000', async () => {
+    const opened = await open(
+      lines(
+        row('Gene', MOST, () => 'cell'),
+        row('g1', MOST, (n) => n),
+      ),
+    );
+    expect(opened.columns).toHaveLength(MOST);
+    expect(opened.columns.at(-1)).toMatchObject({ name: 'cell_49999', sum: 49_998 });
+  });
+
+  it.each([
+    ['every line', [MOST + 1, MOST + 1]],
+    ['the header alone', [MOST + 1, 2]],
+    ['the first row alone', [2, MOST + 1]],
+  ])('is refused over that in %s', async (_case, [header = 0, first = 0]) => {
+    const text = lines(
+      row('Gene', header, (n) => `S${n}`),
+      row('g1', first, (n) => n),
+    );
+    expect(await outcome(open(text))).toMatchObject(TOO_MANY);
+    expect(await outcome(open(text, { headerRow: 1 }))).toMatchObject(TOO_MANY);
+  });
+
+  it('is refused over that in a row far down', async () => {
+    const rows = table(1000, (n) => `g${n}\t${n}`);
+    const text = lines(
+      'Gene\tS1',
+      ...rows,
+      row('last', MOST + 1, (n) => n),
+    );
+    expect(await outcome(open(text))).toMatchObject(TOO_MANY);
+  });
+});
+
 describe('a header row the caller names', () => {
   const TEXT = 'Table S1\n\nGene\tS1\tS2\nid\tcount\ttpm\ng1\t1\t2\n';
 

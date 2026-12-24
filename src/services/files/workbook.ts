@@ -9,7 +9,8 @@ import { WORKBOOK_LIMITS } from '@/services/ncbi/limits.js';
 import { looseText } from '@/services/ncbi/plain-text.js';
 import { type Cell, isBlank } from './cells.js';
 import { fileFailure } from './file-errors.js';
-import { LEADING_ROWS, type SourceRow } from './table-shape.js';
+import { LEADING_ROWS, readLeading } from './leading-rows.js';
+import type { SourceRow } from './table-shape.js';
 import { type RowSource, startsComment } from './text-table.js';
 import { xlsSheetNames } from './xls-sheets.js';
 import { readZipDirectory } from './zip-directory.js';
@@ -112,7 +113,7 @@ export interface WorkbookSheet extends RowSource {
 
 /**
  * Opens a sheet, the first unless `sheet` names one, and reads its first rows. A `headerRow` keeps every row from
- * that one on. Throws `unknown_sheet`, or why the workbook cannot be read.
+ * that one on. Throws `unknown_sheet`, or why the workbook cannot be read, which can be a table too far down.
  */
 export async function openWorkbook(
   bytes: Uint8Array,
@@ -144,15 +145,14 @@ export async function openWorkbook(
     headerRow === undefined
       ? startsComment(String(cells.find((cell) => !isBlank(cell)) ?? ''))
       : line < headerRow;
-  let head: SourceRow[] = [];
-  /** How many rows come before the first of the table. */
-  let before = 0;
-  for await (const batch of rows(1)) {
-    head = head.concat(batch);
-    for (let row = head[before]; row && isBefore(row); row = head[before]) before++;
-    if (head.length >= before + LEADING_ROWS) break;
-  }
-  if (before === head.length && headerRow === undefined) before = 0;
+  const lineOf = ({ cells }: SourceRow) =>
+    cells
+      .map((cell) => cell ?? '')
+      .join('\t')
+      .trimEnd();
+  const { head, before: above } = await readLeading(rows(1), isBefore, lineOf);
+  /** How many rows come before the first of the table. A sheet of comments alone has them for its rows. */
+  const before = above === head.length && headerRow === undefined ? 0 : above;
   const comment = headerRow === undefined ? head[before - 1] : undefined;
   const first = head[before]?.line ?? 1;
 
@@ -163,13 +163,6 @@ export async function openWorkbook(
     leading: head.slice(before, before + LEADING_ROWS),
     rows: () => rows(first),
     textBefore: (line, header) =>
-      head
-        .filter((row) => row.line < line && row !== header)
-        .map(({ cells }) =>
-          cells
-            .map((cell) => cell ?? '')
-            .join('\t')
-            .trimEnd(),
-        ),
+      head.filter((row) => row.line < line && row !== header).map(lineOf),
   };
 }

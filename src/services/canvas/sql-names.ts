@@ -4,6 +4,7 @@
  */
 
 import { createHash } from 'node:crypto';
+import { freeNames } from '@/services/files/free-name.js';
 import type { AttributeKey, MatrixRef } from '@/services/ncbi/types.js';
 
 /**
@@ -36,9 +37,9 @@ function cut(name: string, length: number): string {
 /** Hands out names, adding `_2`, `_3` to one that is taken. The canvas compares names without case. */
 function uniqueNames(taken: Iterable<string>): (name: string) => string {
   const used = new Set(Array.from(taken, (name) => name.toLowerCase()));
+  const freeName = freeNames((name) => used.has(name));
   return (name) => {
-    let unique = name;
-    for (let n = 2; used.has(unique); n++) unique = `${name}_${n}`;
+    const unique = freeName(name);
     used.add(unique);
     return unique;
   };

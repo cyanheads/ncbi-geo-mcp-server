@@ -29,6 +29,7 @@ export function tableOf(columns: TableColumn[], over: Partial<OpenTable> = {}): 
     unassignedRows: [],
     unclearNames: new Set(),
     preamble: [],
+    preambleTotal: 0,
     rowCount: 0,
     async *rows() {},
     ...over,

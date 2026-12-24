@@ -8,7 +8,14 @@ import { checkBudget, reasonOf } from '@/services/ncbi/call-budget.js';
 import { modifiedDate } from '@/services/ncbi/dates.js';
 import { STATIC_HOST } from '@/services/ncbi/hosts.js';
 import { largeReadSlot } from '@/services/ncbi/large-reads.js';
-import { type ByteLimits, TEXT_FILE_LIMITS, WORKBOOK_LIMITS } from '@/services/ncbi/limits.js';
+import {
+  type ByteLimits,
+  MAX_PREAMBLE_CHARACTERS,
+  MAX_PREAMBLE_LINES,
+  MAX_TABLE_COLUMNS,
+  TEXT_FILE_LIMITS,
+  WORKBOOK_LIMITS,
+} from '@/services/ncbi/limits.js';
 import { contentLength, decodedChunks } from '@/services/ncbi/read-body.js';
 import { retryRead } from '@/services/ncbi/retry-read.js';
 import type { OpenTable, RemoteFile } from '@/services/ncbi/types.js';
@@ -270,6 +277,22 @@ function startBelow(headerRow: number, leading: readonly SourceRow[]): TableStar
   return { header: first, firstLine: second?.line ?? headerRow + 1 };
 }
 
+/** Refuses a table with more columns than can be profiled and staged. */
+function checkWidth(rows: readonly SourceRow[]): void {
+  if (rows.every(({ cells }) => cells.length <= MAX_TABLE_COLUMNS)) return;
+  const most = MAX_TABLE_COLUMNS.toLocaleString('en-US');
+  throw fileFailure(
+    'too_large',
+    `The table has more than ${most} columns, the most this server reads.`,
+  );
+}
+
+/** A line as an answer lists it: ending in `…` where it is cut, and never cut inside a character. */
+function cutLine(text: string): string {
+  if (text.length <= MAX_PREAMBLE_CHARACTERS) return text;
+  return `${text.slice(0, MAX_PREAMBLE_CHARACTERS).replace(/[\uD800-\uDBFF]$/, '')}…`;
+}
+
 /** Reads every row to settle the columns. */
 async function settle(
   file: RemoteFile,
@@ -278,12 +301,14 @@ async function settle(
   ctx: Context,
 ): Promise<OpenTable> {
   const { leading, comment, delimiter, sheet, sheets } = source;
+  checkWidth(leading);
   const { header, firstLine } =
     headerRow === undefined ? findTableStart(leading, comment) : startBelow(headerRow, leading);
 
   async function* tableRows(): AsyncGenerator<SourceRow[]> {
     for await (const rows of source.rows()) {
       checkBudget(ctx);
+      checkWidth(rows);
       yield rows.filter((row) => row.line >= firstLine && !isTableEnd(row));
     }
   }
@@ -327,11 +352,14 @@ async function settle(
     ),
   );
 
+  const linesBefore = source.textBefore(firstLine, header);
+
   return {
     file,
     columns,
     rowCount,
-    preamble: source.textBefore(firstLine, header),
+    preamble: linesBefore.slice(0, MAX_PREAMBLE_LINES).map(cutLine),
+    preambleTotal: linesBefore.length,
     infiniteCells,
     unassignedRows: [...unassignedRows],
     unclearNames: named.unclear,

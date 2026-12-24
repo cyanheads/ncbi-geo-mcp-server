@@ -95,6 +95,7 @@ function renderDetails({
   sheet,
   sheets,
   preamble = [],
+  preambleTotal,
   ownHeaders = [],
   columnSums = [],
 }: FileEntry): string {
@@ -106,7 +107,7 @@ function renderDetails({
     columnSums.length > 0 &&
       `Sums over the file: ${columnSums.map(({ column, sum }) => `${copyable(column)} ${sum}`).join(', ')}`,
     preamble.length > 0 &&
-      `Before the header:\n${preamble.map((line) => `- ${inline(line)}`).join('\n')}`,
+      `Before the header, ${preamble.length} of ${preambleTotal} lines:\n${preamble.map((line) => `- ${inline(line)}`).join('\n')}`,
   ].filter((fact) => fact !== false && fact !== undefined);
   if (facts.length === 0) return '';
   return `${inline(name)}\n\n${facts.map((fact) => `- ${indented(fact)}`).join('\n')}`;

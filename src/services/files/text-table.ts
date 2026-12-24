@@ -4,8 +4,12 @@
  */
 
 import { parse } from 'csv-parse/sync';
+import { MAX_QUOTED_CHARACTERS, MAX_TABLE_COLUMNS } from '@/services/ncbi/limits.js';
+import { withTurns } from '@/services/ncbi/read-body.js';
 import { isBlank } from './cells.js';
-import { LEADING_ROWS, type SourceRow } from './table-shape.js';
+import { fileFailure } from './file-errors.js';
+import { LEADING_ROWS, readLeading } from './leading-rows.js';
+import type { SourceRow } from './table-shape.js';
 import { tally } from './tally.js';
 
 export type TextEncoding = 'utf-8' | 'windows-1252' | 'utf-16le' | 'utf-16be';
@@ -35,6 +39,9 @@ export function textEncoding(head: Uint8Array): TextEncoding | undefined {
 export function startsComment(text: string): boolean {
   return /^\s*"?[#!]/.test(text);
 }
+
+/** Lines split into cells at once. */
+const BATCH_LINES = 1_000;
 
 /**
  * Lines without their endings, in batches. A file without a line feed ends its lines with a carriage return, as
@@ -69,7 +76,7 @@ async function* lineBatches(
   };
   for await (const chunk of chunks) {
     const lines = split(decoder.decode(chunk, { stream: true }));
-    if (lines.length > 0) yield lines;
+    for (let at = 0; at < lines.length; at += BATCH_LINES) yield lines.slice(at, at + BATCH_LINES);
   }
   const lines = split(decoder.decode());
   yield rest === '' ? lines : [...lines, rest.endsWith('\r') ? rest.slice(0, -1) : rest];
@@ -84,16 +91,56 @@ const QUOTED_BATCH = 500;
 /** Stands in for the delimiter of a file with one column, where no character parts cells. */
 const NO_DELIMITER = String.fromCodePoint(0);
 
-/** A quote closes a cell only before a space: `"g1"\t5` is one cell of a file that no space parts. */
-const SPACE_ALIGNED_CELL = /"(?:[^"]|"")*"(?= |$)|[^ ]+/g;
+/**
+ * Where the cell that opens with a quote at `from` ends; `undefined` when nothing closes it. A quote closes it only
+ * before a space: `"g1"\t5` is one cell of a file that no space parts.
+ */
+function quotedEnd(text: string, from: number): number | undefined {
+  let quote = text.indexOf('"', from + 1);
+  while (quote >= 0 && text[quote + 1] === '"') quote = text.indexOf('"', quote + 2);
+  const end = quote + 1;
+  return quote >= 0 && (end === text.length || text[end] === ' ') ? end : undefined;
+}
 
+/** The cells of a line that a run of spaces parts. */
+function splitAligned(text: string): string[] {
+  const cells: string[] = [];
+  let at = 0;
+  while (at < text.length && cells.length <= MAX_TABLE_COLUMNS) {
+    if (text[at] === ' ') {
+      at++;
+      continue;
+    }
+    const space = text.indexOf(' ', at);
+    const end =
+      (text[at] === '"' ? quotedEnd(text, at) : undefined) ?? (space < 0 ? text.length : space);
+    const isQuoted = end - at > 1 && text[at] === '"' && text[end - 1] === '"';
+    cells.push(isQuoted ? text.slice(at + 1, end - 1).replaceAll('""', '"') : text.slice(at, end));
+    at = end;
+  }
+  return cells;
+}
+
+/** The cells of a line, up to one more than a table can have, which is enough to refuse it by. */
 function splitPlain(text: string, delimiter: string | undefined): string[] {
   if (delimiter === undefined) return [text];
-  if (delimiter !== ' ') return text.split(delimiter);
-  // Cells aligned with spaces are parted by a run of them.
-  return (text.match(SPACE_ALIGNED_CELL) ?? []).map((cell) =>
-    /^".*"$/.test(cell) ? cell.slice(1, -1).replaceAll('""', '"') : cell,
-  );
+  return delimiter === ' ' ? splitAligned(text) : text.split(delimiter, MAX_TABLE_COLUMNS + 1);
+}
+
+/** A stretch in quotes, or one character that can part cells. */
+const QUOTED_OR_DELIMITER = /"[^"]*"|[\t,; ]/g;
+
+/** Whether one of `delimiters` parts a line into more cells than a table can have, those in quotes left out. */
+function isTooWide(text: string, delimiters: readonly string[]): boolean {
+  if (text.length <= MAX_TABLE_COLUMNS) return false;
+  const counts = new Map(delimiters.map((delimiter) => [delimiter, 0]));
+  for (const [part] of text.matchAll(QUOTED_OR_DELIMITER)) {
+    const count = counts.get(part);
+    if (count === undefined) continue;
+    if (count + 1 >= MAX_TABLE_COLUMNS) return true;
+    counts.set(part, count + 1);
+  }
+  return false;
 }
 
 /** The records in lines that hold quotes; `undefined` when a quoted cell is still open at the end. */
@@ -127,13 +174,16 @@ function holdsRows(cell: string, delimiter: string | undefined, width: number): 
 
 /**
  * Splits whole lines into rows, the first of them at `line`. `taken` is how many lines that used: fewer than given
- * when a quoted cell can go on in lines still to come.
+ * when a quoted cell can go on in lines still to come. A line that one of `limiting` parts into too many cells for a
+ * table never goes to the parser, which would read all of it. Fails with `too_large` on a longer line than the
+ * parser is given.
  */
 function splitRows(
   lines: readonly string[],
   line: number,
   delimiter: string | undefined,
   isEnd: boolean,
+  limiting: readonly string[] = delimiter === undefined ? [] : [delimiter],
 ): { rows: SourceRow[]; taken: number } {
   const rows: SourceRow[] = [];
   const add = (at: number, cells: string[]) => {
@@ -142,7 +192,13 @@ function splitRows(
   let at = 0;
   while (at < lines.length) {
     const text = lines[at] ?? '';
-    if (!text.includes('"')) {
+    if (text.length > MAX_QUOTED_CHARACTERS && text.includes('"')) {
+      throw fileFailure(
+        'too_large',
+        `A line with quotes in it has more than ${MAX_QUOTED_CHARACTERS / 1_000_000} million characters, the most this server reads.`,
+      );
+    }
+    if (!text.includes('"') || isTooWide(text, limiting)) {
       add(at++, splitPlain(text, delimiter));
       continue;
     }
@@ -151,7 +207,8 @@ function splitRows(
     let end = at;
     while (end < lines.length && end - at < QUOTED_BATCH) {
       const next = lines[end] ?? '';
-      if (!next.includes('"') || hasOpenQuote(next)) break;
+      if (!next.includes('"') || next.length > MAX_QUOTED_CHARACTERS) break;
+      if (hasOpenQuote(next) || isTooWide(next, limiting)) break;
       end++;
     }
     if (end > at) {
@@ -170,7 +227,10 @@ function splitRows(
       if (hasOpenQuote(lines[end] ?? '')) isOpen = false;
     }
     if (isOpen && !isEnd && end - at < MAX_QUOTED_LINES) break;
-    const records = isOpen ? undefined : parseQuoted(lines.slice(at, end), delimiter);
+    const quoted = lines.slice(at, end);
+    const isShort = quoted.reduce((sum, each) => sum + each.length, 0) <= MAX_QUOTED_CHARACTERS;
+    const canParse = !isOpen && isShort && !quoted.some((each) => isTooWide(each, limiting));
+    const records = canParse ? parseQuoted(quoted, delimiter) : undefined;
     if (
       records?.every((cells) => !cells.some((cell) => holdsRows(cell, delimiter, cells.length)))
     ) {
@@ -190,16 +250,29 @@ function splitRows(
 /** In the order that settles ties. */
 const DELIMITERS = ['\t', ',', ';', ' '];
 
+/** Characters of the first lines that are split by each delimiter. The line that passes this is the last. */
+const COMPARED_CHARACTERS = 2_000_000;
+
+function linesToCompare(lines: readonly string[]): readonly string[] {
+  let characters = 0;
+  const last = lines.findIndex((line) => {
+    characters += line.length;
+    return characters > COMPARED_CHARACTERS;
+  });
+  return last < 0 ? lines : lines.slice(0, last + 1);
+}
+
 /**
  * The delimiter that gives the most lines the same number of cells above one; `undefined` for one column. A line
  * that is alone in having one cell less counts too, since R writes its header so. One cell alone does not count, as
  * it is what a header parted by `;` looks like over decimal commas.
  */
 function findDelimiter(lines: readonly string[]): string | undefined {
+  const compared = linesToCompare(lines);
   let best: string | undefined;
   let steadiest = 0;
   for (const delimiter of DELIMITERS) {
-    const { rows } = splitRows(lines, 1, delimiter, true);
+    const { rows } = splitRows(compared, 1, delimiter, true, DELIMITERS);
     const counts = tally(rows.map(({ cells }) => cells.length));
     let steady = 0;
     for (const [width, count] of counts) {
@@ -218,41 +291,30 @@ function findDelimiter(lines: readonly string[]): string | undefined {
 /**
  * Reads a text file up to its first rows. `chunks` gives its bytes again on each call. A `headerRow` keeps every
  * line from that one on, comments included. Throws a `TypeError` where the text is not valid UTF-8, here or while
- * the rows are read.
+ * the rows are read, and `failed` when the table starts too far down.
  */
 export async function openText(
   chunks: () => AsyncIterable<Uint8Array>,
   encoding: TextEncoding,
   headerRow?: number,
 ): Promise<RowSource> {
-  let head: string[] = [];
-  /** How many lines come before the first row. */
-  let before = headerRow === undefined ? 0 : Math.max(0, headerRow - 1);
-  let commentAt: number | undefined;
-  let hasRows = false;
-  for await (const lines of lineBatches(chunks(), encoding)) {
-    head = head.concat(lines);
-    if (headerRow === undefined) {
-      while (before < head.length) {
-        const text = head[before] ?? '';
-        if (startsComment(text)) commentAt = before;
-        else if (text.trim() !== '') break;
-        before++;
-      }
-    }
-    hasRows = before < head.length;
-    if (head.length >= before + LEADING_ROWS) break;
-  }
-  if (!hasRows && headerRow === undefined) {
-    before = 0;
-    commentAt = undefined;
-  }
+  const isFound = headerRow === undefined;
+  const isBefore = (text: string, place: number) =>
+    isFound ? startsComment(text) || text.trim() === '' : place < headerRow - 1;
+  const { head, before: above } = await readLeading(
+    lineBatches(chunks(), encoding),
+    isBefore,
+    (text) => text,
+  );
+  /** How many lines come before the first row. A file of comments alone has them for its rows. */
+  const before = isFound && above === head.length ? 0 : above;
+  const commentAt = isFound ? head.slice(0, before).findLastIndex(startsComment) : -1;
 
   const sample = head.slice(before, before + LEADING_ROWS);
   const delimiter = findDelimiter(sample);
   const { rows: leading } = splitRows(sample, before + 1, delimiter, true);
   const comment =
-    commentAt === undefined
+    commentAt < 0
       ? undefined
       : splitRows([head[commentAt] ?? ''], commentAt + 1, delimiter, true).rows[0];
 
@@ -265,7 +327,7 @@ export async function openText(
       let skipped = 0;
       let line = before + 1;
       let pending: string[] = [];
-      for await (const lines of lineBatches(chunks(), encoding)) {
+      for await (const lines of withTurns(lineBatches(chunks(), encoding))) {
         const own = lines.slice(Math.max(0, before - skipped));
         skipped += lines.length - own.length;
         pending = pending.length > 0 ? pending.concat(own) : own;

@@ -5,12 +5,28 @@
 
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setImmediate as eventLoopTurn } from 'node:timers/promises';
 import { createGunzip } from 'node:zlib';
 import type { Context } from '@cyanheads/mcp-ts-core';
 import { checkBudget } from './call-budget.js';
 import { STATIC_HOST } from './hosts.js';
 import type { ByteLimits } from './limits.js';
 import { incompleteAnswer, readLimitExceeded } from './upstream-errors.js';
+
+/** How long a read works before other calls get a turn. */
+const WORK_MS = 50;
+
+/** The same items, with a turn of the event loop between two of them whenever the work on those before took long. */
+export async function* withTurns<T>(items: AsyncIterable<T>): AsyncGenerator<T> {
+  let turnAt = Date.now();
+  for await (const item of items) {
+    if (Date.now() - turnAt > WORK_MS) {
+      await eventLoopTurn();
+      turnAt = Date.now();
+    }
+    yield item;
+  }
+}
 
 /** `Content-Length`: the stored bytes of a static file. */
 export function contentLength(response: Response): number | undefined {
@@ -51,7 +67,7 @@ export async function* decodedChunks(
     }
     const { head, rest } = await splitHead(stored(), 2);
     const isGzip = head[0] === 0x1f && head[1] === 0x8b;
-    for await (const chunk of isGzip ? gunzip(head, rest) : prepend(head, rest)) {
+    for await (const chunk of withTurns(isGzip ? gunzip(head, rest) : prepend(head, rest))) {
       checkBudget(ctx);
       decodedBytes += chunk.byteLength;
       if (decodedBytes > limits.decodedBytes) throw readLimitExceeded(limits.decodedBytes);
@@ -68,7 +84,8 @@ export async function* textLines(chunks: AsyncIterable<Uint8Array>): AsyncGenera
   const decoder = new TextDecoder();
   let rest = '';
   for await (const chunk of chunks) {
-    const lines = (rest + decoder.decode(chunk, { stream: true })).split('\n');
+    const lines = decoder.decode(chunk, { stream: true }).split('\n');
+    lines[0] = rest + (lines[0] ?? '');
     rest = lines.pop() ?? '';
     for (const line of lines) yield line.endsWith('\r') ? line.slice(0, -1) : line;
   }

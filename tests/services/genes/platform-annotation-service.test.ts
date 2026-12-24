@@ -276,6 +276,19 @@ describe("a submitter's table", () => {
     ]);
   });
 
+  it('names each gene once in a cell that holds tens of thousands', async () => {
+    const ids = Array.from({ length: 60_000 }, (_, n) => n + 1);
+    const table = await made(
+      'Symbol\tENTREZ_GENE_ID',
+      `p1\t${[...ids, 1].map((id) => `S${id}`).join(';')}\t${[...ids, 1].join(';')}`,
+    );
+    const { geneIds, symbols } = table.byFeature.get('p1') ?? {};
+    expect(geneIds).toHaveLength(60_000);
+    expect(geneIds?.slice(0, 2)).toEqual(['1', '2']);
+    expect(symbols).toHaveLength(60_000);
+    expect(symbols?.at(-1)).toBe('S60000');
+  });
+
   it('reads Ensembl gene IDs without their version, of any species, and no transcripts', async () => {
     const table = await made(
       'Ensembl',

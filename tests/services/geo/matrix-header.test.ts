@@ -4,14 +4,21 @@
  */
 
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { listMatrixFiles, readMatrixFile } from '@/services/geo/matrix-header.js';
+import { removeEmails } from '@/services/ncbi/email-addresses.js';
 import { outcome, testContext } from '../../helpers/context.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
 import { matrixFolder, seriesMatrix } from '../../helpers/geo-records.js';
 import { useNcbi } from '../../helpers/ncbi-router.js';
 import { useServices } from '../../helpers/services.js';
+
+// The function itself, with its calls counted.
+vi.mock(import('@/services/ncbi/email-addresses.js'), async (load) => {
+  const { removeEmails, ...others } = await load();
+  return { ...others, removeEmails: vi.fn(removeEmails) };
+});
 
 const clock = useFakeClock();
 const ncbi = useNcbi();
@@ -116,6 +123,23 @@ describe('readMatrixFile', () => {
     expect(sample?.processing).toEqual(['[email removed]']);
   });
 
+  it('looks for addresses once in a text that all samples share', async () => {
+    const samples = Array.from({ length: 200 }, (_, n) => ({
+      gsm: `GSM${n + 1}`,
+      description: 'mail ada@example.org',
+      processing: ['counted by a@b.org', `file ${n}`],
+    }));
+    ncbi.file(PATH, gz(seriesMatrix('GSE9', samples)));
+    vi.mocked(removeEmails).mockClear();
+    const { samples: found } = await read();
+    expect(vi.mocked(removeEmails).mock.calls.length).toBeLessThanOrEqual(5);
+    expect(found).toHaveLength(200);
+    for (const [n, { description, processing }] of found.entries()) {
+      expect(description).toEqual(['mail [email removed]']);
+      expect(processing).toEqual(['counted by [email removed]', `file ${n}`]);
+    }
+  });
+
   it('reads cells that hold tabs, quotes, and quotes at both ends', async () => {
     const values = ['a\tb', '"quoted"', 'say ""hi""', '', '"', 'last\t"'];
     const samples = values.map((value, index) => ({
@@ -161,7 +185,7 @@ describe('readMatrixFile', () => {
     expect((await read()).header.rowCount).toBe(9);
   });
 
-  // As in GSE11892, whose 12.8 million rows say nothing, while its samples count tables of their own.
+  // As in GSE11892, whose samples count tables of their own.
   it('has no rows when every line of the table is blank', async () => {
     const blank = Array.from({ length: 50_000 }, () => '""\t\t').join('\n');
     ncbi.file(PATH, gz(seriesMatrix('GSE9', TWO).replace('"p1"\t1', blank)));

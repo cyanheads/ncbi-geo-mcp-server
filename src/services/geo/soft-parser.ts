@@ -77,10 +77,32 @@ export function keptKey(kind: RecordKind, name: string): string | undefined {
   return KEPT_KEYS[kind].has(key) ? key : undefined;
 }
 
-/** Adds a value under a {@link keptKey}. A blank one is no value. */
-export function addValue(fields: Map<string, string[]>, key: string, value: string): void {
+/**
+ * {@link removeEmails} for the texts of one answer. The samples of a study share their protocols, so each distinct
+ * text is looked through once.
+ */
+export function emailRemover(): (text: string) => string {
+  const cleaned = new Map<string, string>();
+  return (text) => {
+    if (!text.includes('@')) return text;
+    let clean = cleaned.get(text);
+    if (clean === undefined) {
+      clean = removeEmails(text);
+      cleaned.set(text, clean);
+    }
+    return clean;
+  };
+}
+
+/** Adds a value under a {@link keptKey}, prose through `clean`, an {@link emailRemover}. A blank one is no value. */
+export function addValue(
+  fields: Map<string, string[]>,
+  key: string,
+  value: string,
+  clean: (text: string) => string,
+): void {
   if (value.trim() === '') return;
-  const kept = value.includes('@') && PROSE.test(key) ? removeEmails(value) : value;
+  const kept = PROSE.test(key) ? clean(value) : value;
   const values = fields.get(key);
   if (values) values.push(kept);
   else fields.set(key, [kept]);
@@ -96,6 +118,7 @@ const KIND_OF_ENTITY = new Map<string, RecordKind>([
 export async function* softRecords(
   lines: AsyncIterable<string> | Iterable<string>,
 ): AsyncGenerator<SoftRecord> {
+  const clean = emailRemover();
   let record: (SoftRecord & { fields: Map<string, string[]> }) | undefined;
   for await (const line of lines) {
     if (line.startsWith('^')) {
@@ -106,10 +129,10 @@ export async function* softRecords(
     } else if (record && line.startsWith('!')) {
       const [, kind, name = '', value = ''] = /^!([A-Z][a-z]+)_(\S+) = (.*)$/s.exec(line) ?? [];
       const key = kind === record.kind ? keptKey(record.kind, name) : undefined;
-      if (key) addValue(record.fields, key, value);
+      if (key) addValue(record.fields, key, value, clean);
     } else if (record && line.startsWith('#')) {
       const [, name, definition = ''] = /^#(.+?) =(?: (.*))?$/s.exec(line) ?? [];
-      if (name) record.columns.push({ name, definition: removeEmails(definition) });
+      if (name) record.columns.push({ name, definition: clean(definition) });
     }
   }
   if (record) yield record;

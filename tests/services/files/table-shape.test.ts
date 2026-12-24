@@ -164,6 +164,19 @@ describe('the header', () => {
   });
 
   // GSE37972 keeps the template's header over its own.
+  it('takes them over as many columns as a table can have', () => {
+    const count = 50_000;
+    const row = (cell: (n: number) => string) =>
+      ['', ...Array.from({ length: count }, (_, n) => cell(n))].join('|');
+    const { names } = startOf(
+      row((n) => `GSM${n}`),
+      `ID_REF${row(() => 'VALUE')}`,
+      `g1${row(() => '5')}`,
+    );
+    expect(names?.slice(0, 3)).toEqual(['ID_REF', 'GSM0 VALUE', 'GSM1 VALUE']);
+    expect(names?.at(-1)).toBe('GSM49999 VALUE');
+  });
+
   it('takes them from over a header of the template that its own follows', () => {
     expect(
       startOf(
@@ -339,6 +352,33 @@ describe('column names', () => {
       'column_4',
       'column_4_2',
     ]);
+  });
+
+  it('are numbered past every name the header itself has', () => {
+    const cells = ['x', 'x_2', 'x', 'x_2', 'x', 'x_3', 'x_2_2', 'x', '', 'column_9', ''];
+    expect(named(cells, 11)).toEqual({
+      names: [
+        'x',
+        'x_2',
+        'x_4',
+        'x_2_3',
+        'x_5',
+        'x_3',
+        'x_2_2',
+        'x_6',
+        'column_9_2',
+        'column_9',
+        'column_11',
+      ],
+      unclear: ['x', 'x_4', 'x_2', 'x_2_3', 'x_5', 'x_6', 'column_9_2', 'column_11'],
+    });
+  });
+
+  it('are given to tens of thousands of columns that share one', () => {
+    const { names } = named(Array(20_000).fill('WT'), 20_000);
+    expect(names.slice(0, 3)).toEqual(['WT', 'WT_2', 'WT_3']);
+    expect(names.at(-1)).toBe('WT_20000');
+    expect(new Set(names).size).toBe(20_000);
   });
 
   it('are column_n without a header', () => {

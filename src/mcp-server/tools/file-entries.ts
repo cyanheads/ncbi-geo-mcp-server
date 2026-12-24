@@ -13,7 +13,7 @@ const NAMED_COLUMNS = 10;
 
 /** What an opened file says about itself. */
 function describe(table: OpenTable): Omit<FileEntry, 'outcome'> {
-  const { file, rowCount, headerRow, delimiter, sheet, sheets, preamble } = table;
+  const { file, rowCount, headerRow, delimiter, sheet, sheets, preamble, preambleTotal } = table;
   const { name, url, gsm, sizeBytes, date } = file;
   return {
     name,
@@ -27,6 +27,7 @@ function describe(table: OpenTable): Omit<FileEntry, 'outcome'> {
     ...(sheet !== undefined && { sheet }),
     ...(sheets && { sheets }),
     preamble,
+    preambleTotal,
   };
 }
 

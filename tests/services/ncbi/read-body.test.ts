@@ -4,7 +4,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ByteLimits } from '@/services/ncbi/limits.js';
 import { contentLength, decodedChunks, textLines } from '@/services/ncbi/read-body.js';
 import { outcome, take, testContext } from '../../helpers/context.js';
@@ -142,6 +142,21 @@ describe('decodedChunks', () => {
     expect(await outcome(text(failing(gz('whole').subarray(0, 12))))).toBe(failure);
   });
 
+  it('lets other calls run between chunks of a file that takes long to work through', async () => {
+    const { response } = body(Buffer.from('x'.repeat(50)), 1);
+    let isServed = false;
+    setImmediate(() => {
+      isServed = true;
+    });
+    let chunks = 0;
+    for await (const _ of decodedChunks(response, LIMITS, testContext())) {
+      if (isServed) break;
+      chunks++;
+      vi.setSystemTime(Date.now() + 30);
+    }
+    expect(chunks).toBeLessThan(5);
+  });
+
   it('fails call_timed_out when the call’s time ends between two chunks', async () => {
     const { response, state } = body(Buffer.alloc(5000, 'x'), 1000);
     const chunks = decodedChunks(response, LIMITS, testContext());
@@ -170,6 +185,18 @@ describe('textLines', () => {
       expect(await linesOf(content, size)).toEqual(['naïve β-cell', '肝臓 🧬 done', 'last']);
     }
   });
+});
+
+it('puts a very long line back together from very many chunks', async () => {
+  const chunk = Buffer.from('0123456789abcdef');
+  async function* chunks() {
+    for (let sent = 0; sent < 150_000; sent++) yield chunk;
+    yield Buffer.from('\r\nlast');
+  }
+  const [line = '', ...others] = await take(textLines(chunks()));
+  expect(line).toHaveLength(2_400_000);
+  expect(line.endsWith('def')).toBe(true);
+  expect(others).toEqual(['last']);
 });
 
 describe('contentLength', () => {

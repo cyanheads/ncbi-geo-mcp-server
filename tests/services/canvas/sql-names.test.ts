@@ -150,6 +150,25 @@ describe('fileColumns', () => {
     ]);
   });
 
+  it('numbers a name past those the other headers have', () => {
+    expect(fileColumns(['x', 'x_3', 'X', 'x', 'x 2', 'x', 'x_3'])).toEqual([
+      'x',
+      'x_3',
+      'x_2',
+      'x_4',
+      'x_2_2',
+      'x_5',
+      'x_3_2',
+    ]);
+  });
+
+  it('numbers tens of thousands of headers that are the same', () => {
+    const columns = fileColumns(Array(20_000).fill('WT'));
+    expect(columns.slice(0, 3)).toEqual(['wt', 'wt_2', 'wt_3']);
+    expect(columns.at(-1)).toBe('wt_20000');
+    expect(new Set(columns).size).toBe(20_000);
+  });
+
   it('keeps the longest names within what the canvas takes, and apart', () => {
     const headers = Array.from({ length: 120 }, () => `9${'x'.repeat(100)}`);
     const columns = fileColumns(headers);

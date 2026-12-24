@@ -3,7 +3,7 @@
  * @module tests/services/geo/soft-parser.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   type Fields,
   type SoftRecord,
@@ -12,9 +12,16 @@ import {
   softText,
   studyRecord,
 } from '@/services/geo/soft-parser.js';
+import { removeEmails } from '@/services/ncbi/email-addresses.js';
 import { VIEWER_HOST } from '@/services/ncbi/hosts.js';
 import { take } from '../../helpers/context.js';
 import { fixtureText } from '../../helpers/fixtures.js';
+
+// The function itself, with its calls counted.
+vi.mock(import('@/services/ncbi/email-addresses.js'), async (load) => {
+  const { removeEmails, ...others } = await load();
+  return { ...others, removeEmails: vi.fn(removeEmails) };
+});
 
 const read = (text: string) => take(softRecords(text.split('\n')));
 
@@ -162,6 +169,30 @@ describe('contact details', () => {
     expect([summary, overallDesign]).toEqual([kept, kept]);
     const { columns } = await only(`^SAMPLE = GSM1\n#VALUE = ${mail}`);
     expect(columns).toEqual([{ name: 'VALUE', definition: kept }]);
+  });
+
+  it('in prose that samples share are looked for once in each text', async () => {
+    const text = Array.from({ length: 300 }, (_, n) =>
+      [
+        `^SAMPLE = GSM${n}`,
+        '!Sample_extract_protocol_ch1 = ask ada@example.org',
+        '!Sample_growth_protocol_ch1 = ask ada@example.org',
+        `!Sample_data_processing = ask ${n % 2 ? 'grace' : 'joan'}@example.org`,
+        '!Sample_description = no address',
+        '#VALUE = ask ada@example.org',
+      ].join('\n'),
+    ).join('\n');
+    vi.mocked(removeEmails).mockClear();
+    const records = await read(text);
+    expect(vi.mocked(removeEmails).mock.calls.length).toBeLessThanOrEqual(3);
+    expect(records).toHaveLength(300);
+    for (const { fields, columns } of records) {
+      for (const key of ['extract_protocol_ch1', 'growth_protocol_ch1', 'data_processing']) {
+        expect(fields.get(key)).toEqual(['ask [email removed]']);
+      }
+      expect(fields.get('description')).toEqual(['no address']);
+      expect(columns).toEqual([{ name: 'VALUE', definition: 'ask [email removed]' }]);
+    }
   });
 });
 

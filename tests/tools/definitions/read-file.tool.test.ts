@@ -111,6 +111,7 @@ describe('a table', () => {
         headerRow: 1,
         delimiter: ',',
         preamble: [],
+        preambleTotal: 0,
       },
     ]);
     // Library sizes, added up by hand from the five rows.
@@ -180,10 +181,24 @@ describe('a table', () => {
     expect(data.files[0]?.preamble).toEqual([
       expect.stringMatching(/^# Program:featureCounts v2\.0\.0; Command:"featureCounts" /),
     ]);
-    expect(text).toContain('- Before the header:\n  ');
+    expect(data.files[0]?.preambleTotal).toBe(1);
+    expect(text).toContain('- Before the header, 1 of 1 lines:\n  ');
     expect(text).toContain('| 2 | tab |');
     expect(data.dataProcessing).toEqual([]);
     expect(text).toContain('Data processing: no notes were found.');
+  });
+
+  it('shows the first 50 of many lines before its header, and how many there are', async () => {
+    const notes = Array.from({ length: 70 }, (_, n) => `# note ${n + 1}`);
+    const long = `# ${'x'.repeat(5000)}`;
+    serveTable(lines(long, ...notes, four));
+    const { data, text } = await readFile({ files: [COUNTS] });
+    expect(data.files[0]).toMatchObject({ headerRow: 72, rows: 4, preambleTotal: 71 });
+    expect(data.files[0]?.preamble).toEqual([`# ${'x'.repeat(1998)}…`, ...notes.slice(0, 49)]);
+    expect(text).toContain('- Before the header, 50 of 71 lines:\n  ');
+    expect(text).toContain('note 49');
+    expect(text).not.toContain('note 50');
+    expect(text).not.toContain('x'.repeat(1999));
   });
 
   it('can be a header alone', async () => {
@@ -300,6 +315,35 @@ describe('a file that is no table', () => {
     expect(answer.failure?.message).toMatch(
       /Download it from https:\/\/ftp\.ncbi\.nlm\.nih\.gov\/geo\/series\/GSEnnn\/GSE900\/suppl\/GSE900_counts\.txt\.gz$/,
     );
+  });
+
+  it('is too large over 50,000 columns, and leaves the others readable', async () => {
+    const wide = Array.from({ length: 50_001 }, (_, n) => (n === 0 ? 'Gene' : `C${n}`));
+    serveTable(tsv(wide, ['TP53', 1]));
+    const reason = 'The table has more than 50,000 columns, the most this server reads.';
+    const alone = await readFile({ files: [COUNTS] });
+    expectNoFileRead(alone);
+    expect(alone.failure?.message).toBe(
+      `No file could be read.\n${COUNTS} (too_large): ${reason} Download it from ${FTP}${filePath(COUNTS)}`,
+    );
+
+    serveFile(ncbi, 'GSE900_small.txt', four);
+    const { data, text } = await readFile({ files: [COUNTS, 'GSE900_small.txt'] });
+    expect(data.files.map(({ outcome }) => outcome)).toEqual(['read', 'too_large']);
+    expect(data.files[1]).toMatchObject({ name: COUNTS, reason });
+    expect(text).toContain(reason);
+    expect(data.totalRows).toBe(4);
+  });
+
+  it('is one whose table starts below 10,000 other lines', async () => {
+    serveTable(lines('#\n'.repeat(10_000), four));
+    const reason =
+      'No table starts within the first 10,000 lines and 8 MB of the file. One further down cannot be read, with header_row or without.';
+    for (const input of [{}, { header_row: 10_002 }]) {
+      const answer = await readFile({ files: [COUNTS], ...input });
+      expectNoFileRead(answer);
+      expect(answer.failure?.message).toBe(`No file could be read.\n${COUNTS} (failed): ${reason}`);
+    }
   });
 
   it('names every file and its own reason when several fail', async () => {
@@ -419,6 +463,14 @@ describe('header_row', () => {
     });
     const named = await readFile({ files: [COUNTS], header_row: 3 });
     expect(named.data).toEqual(found.data);
+  });
+
+  it('reaches a header below thousands of lines that are no comments', async () => {
+    serveTable(lines(...Array.from({ length: 3000 }, (_, n) => `line ${n + 1}`), four));
+    const { data } = await readFile({ files: [COUNTS], header_row: 3001 });
+    expect(data.files[0]).toMatchObject({ headerRow: 3001, rows: 4, preambleTotal: 3000 });
+    expect(data.files[0]?.preamble).toHaveLength(50);
+    expect(data.shownColumns).toEqual(['Gene', 'S1', 'S2']);
   });
 
   it('of 0 makes every line a row under made-up names', async () => {

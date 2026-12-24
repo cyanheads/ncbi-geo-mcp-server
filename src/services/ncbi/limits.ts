@@ -44,6 +44,20 @@ export const MATRIX_FILE_LIMITS: ByteLimits = { storedBytes: 300 * MB, decodedBy
 /** Submitter text files, summed over one call. */
 export const TEXT_FILE_LIMITS: ByteLimits = { storedBytes: 100 * MB, decodedBytes: 200 * MB };
 
+/** Columns of a submitter's table. The canvas has room for a table of about this many. */
+export const MAX_TABLE_COLUMNS = 50_000;
+
+/** Characters of a line that has quotes in it, and of one cell in quotes that spans lines. */
+export const MAX_QUOTED_CHARACTERS = 5_000_000;
+
+/** Comments, blank lines, and whatever a caller's header row leaves above it, before a submitter's table. */
+export const MAX_LINES_BEFORE_TABLE = 10_000;
+export const MAX_BYTES_BEFORE_TABLE = 8 * MB;
+
+/** Lines before a header that an answer lists, and the characters it gives of each. */
+export const MAX_PREAMBLE_LINES = 50;
+export const MAX_PREAMBLE_CHARACTERS = 2_000;
+
 /** A submitter workbook: `decodedBytes` is the unpacked size in the ZIP directory. */
 export const WORKBOOK_LIMITS: ByteLimits = { storedBytes: 30 * MB, decodedBytes: 400 * MB };
 

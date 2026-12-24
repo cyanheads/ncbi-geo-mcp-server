@@ -3,7 +3,7 @@
  * @module tests/services/files/text-table.test
  */
 
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { SourceRow } from '@/services/files/table-shape.js';
 import {
   openText,
@@ -11,7 +11,7 @@ import {
   type TextEncoding,
   textEncoding,
 } from '@/services/files/text-table.js';
-import { take } from '../../helpers/context.js';
+import { outcome, take } from '../../helpers/context.js';
 import { fixtureText, lines } from '../../helpers/fixtures.js';
 
 interface ReadOptions {
@@ -291,6 +291,154 @@ describe('comment lines before the table', () => {
       'Length',
       'WT1',
     ]);
+  });
+});
+
+describe('a line of more cells than a table can have', () => {
+  const MOST = 50_000;
+
+  it.each([
+    ['tabs', 'a\t'],
+    ['spaces', 'a '],
+    ['tabs between quoted cells', '"a"\t'],
+    ['commas between quoted cells', '"a",'],
+    ['spaces between quoted cells', '"a" '],
+  ])('is split no further than needed to tell, by %s', async (_case, unit) => {
+    const wide = unit.repeat(200_000);
+    for (const text of [`${wide}\nb\n`, `"open\n${wide}\nclosed"\n${wide}\n`]) {
+      const source = await open(text);
+      const widths = source.leading.map(({ cells }) => cells.length);
+      expect(Math.max(...widths)).toBe(MOST + 1);
+    }
+  });
+
+  it('is none when quotes hold what would part them', async () => {
+    const list = Array.from({ length: MOST + 10 }, (_, n) => `c${n}`).join(',');
+    const source = await open(`Cluster,Cells,n\nk1,"${list}",5\nk2,"a,b",6\n`);
+    expect(source.leading.map(({ cells }) => cells.length)).toEqual([3, 3, 3]);
+    expect(source.leading[1]?.cells[1]).toBe(list);
+  });
+});
+
+it('lets other calls run while the lines of one chunk are read', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  onTestFinished(() => {
+    vi.useRealTimers();
+  });
+  const text = lines('Gene\tS1', ...table(20_000, (n) => `g${n}\t${n}`));
+  const source = await open(text, { chunkBytes: 1_000_000 });
+  let isServed = false;
+  setImmediate(() => {
+    isServed = true;
+  });
+  let rows = 0;
+  for await (const batch of source.rows()) {
+    if (isServed) break;
+    rows += batch.length;
+    vi.setSystemTime(Date.now() + 30);
+  }
+  expect(rows).toBeLessThan(5_000);
+});
+
+describe('a long line', () => {
+  const MOST = 5_000_000;
+  const tooLarge = {
+    message:
+      'A line with quotes in it has more than 5 million characters, the most this server reads.',
+    data: { reason: 'too_large' },
+  };
+
+  it('is too large with quotes in it, among the first rows and further down', async () => {
+    const long = `"${'x'.repeat(MOST)}"\t1`;
+    expect(await outcome(open(`Gene\tS1\n${long}\n`))).toMatchObject(tooLarge);
+    const below = [...table(300, (n) => `g${n}\t${n}`), long, 'g301\t5'];
+    const source = await open(lines('Gene\tS1', ...below));
+    expect(await outcome(take(source.rows()))).toMatchObject(tooLarge);
+  });
+
+  it('is read whole up to that, and without quotes at any length', async () => {
+    const list = 'c1,'.repeat(300_000);
+    const quoted = await read(`Cluster,Cells,n\nk1,"${list}",5\nk2,"a,b",6\n`);
+    expect(quoted).toEqual([
+      [1, 'Cluster', 'Cells', 'n'],
+      [2, 'k1', list, '5'],
+      [3, 'k2', 'a,b', '6'],
+    ]);
+    const plain = 'x'.repeat(MOST + 1);
+    expect(await read(`Gene\tS1\ng1\t${plain}\n`)).toEqual([
+      [1, 'Gene', 'S1'],
+      [2, 'g1', plain],
+    ]);
+  });
+
+  it('is not joined to the next by a quote when the cell would be longer', async () => {
+    const first = 'x'.repeat(MOST / 2);
+    const second = 'y'.repeat(MOST / 2);
+    expect(await read(lines('Gene\tS1', 'g1\t"a', first, second, 'b"', 'g2\t5'))).toEqual([
+      [1, 'Gene', 'S1'],
+      [2, 'g1', '"a'],
+      [3, first],
+      [4, second],
+      [5, 'b"'],
+      [6, 'g2', '5'],
+    ]);
+  });
+});
+
+describe('how far down a table can start', () => {
+  const TOO_FAR = {
+    message:
+      'No table starts within the first 10,000 lines and 8 MB of the file. One further down cannot be read, with header_row or without.',
+    data: { reason: 'failed' },
+  };
+  const under = (before: string) => lines(before, 'Gene\tS1', 'g1\t5');
+
+  /** Opens a text that goes on for `chunks` more chunks of `more`, and counts those that were read. */
+  async function openLong(text: string, more: string, chunks: number, headerRow?: number) {
+    let read = 0;
+    async function* bytes() {
+      yield Buffer.from(text);
+      for (; read < chunks; read++) yield Buffer.from(more);
+    }
+    return { opened: await outcome(openText(bytes, 'utf-8', headerRow)), read };
+  }
+
+  it('is 10,000 lines, blank ones and comments alike', async () => {
+    const before = table(10_000, (n) => (n % 2 ? '' : `# ${n}`)).join('\n');
+    const source = await open(under(before));
+    expect(source.leading[0]).toEqual({ line: 10_001, cells: ['Gene', 'S1'] });
+    expect(source.comment).toEqual({ line: 9999, cells: ['# 9998'] });
+    expect(await outcome(open(under(`#\n${before}`)))).toMatchObject(TOO_FAR);
+  });
+
+  it('is 8 MB, in however few lines', async () => {
+    const wide = `#${'x'.repeat(2 ** 21 - 1)}`;
+    const source = await open(under([wide, wide, wide, wide].join('\n')));
+    expect(source.leading[0]).toEqual({ line: 5, cells: ['Gene', 'S1'] });
+    expect(await outcome(open(under([wide, wide, wide, wide, '#'].join('\n'))))).toMatchObject(
+      TOO_FAR,
+    );
+  });
+
+  it.each([
+    ['blank lines', '\n'],
+    ['comments', '#\n'],
+  ])('ends the search in a file of nothing but %s', async (_case, unit) => {
+    const { opened, read } = await openLong(unit, unit.repeat(1000), 5000);
+    expect(opened).toMatchObject(TOO_FAR);
+    expect(read).toBeLessThanOrEqual(10);
+  });
+
+  it('holds for a header row the caller names, whatever the lines above it are', async () => {
+    const rows = table(12_000, (n) => `g${n}\t${n}`);
+    const source = await open(lines(...rows), { headerRow: 10_001 });
+    expect(source.leading[0]).toEqual({ line: 10_001, cells: ['g10000', '10000'] });
+    expect(source.textBefore(10_002, source.leading[0])).toHaveLength(10_000);
+    expect(await outcome(open(lines(...rows), { headerRow: 10_002 }))).toMatchObject(TOO_FAR);
+
+    const { opened, read } = await openLong('g\t1\n', 'g\t1\n'.repeat(1000), 5000, 4_000_000);
+    expect(opened).toMatchObject(TOO_FAR);
+    expect(read).toBeLessThanOrEqual(10);
   });
 });
 

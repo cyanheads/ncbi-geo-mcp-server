@@ -40,6 +40,7 @@ import { nextOffset } from '@/mcp-server/tools/shared-output.js';
 import { DATA_NOTICE } from '@/mcp-server/tools/submitter-text.js';
 import { joinNoted } from '@/services/files/column-profile.js';
 import { stackTables } from '@/services/files/stack.js';
+import { MAX_LINES_BEFORE_TABLE } from '@/services/ncbi/limits.js';
 import type { Gap, TableSelection } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
 
@@ -139,7 +140,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
     {
       reason: 'canvas_capacity_exhausted',
       code: JsonRpcErrorCode.RateLimited,
-      when: 'No room for a new canvas',
+      when: 'No room for a new canvas, and every one was used in the last 10 minutes',
       retryable: true,
       recovery: 'Pass a canvas_id you already hold, or call again without stage.',
       thrownBy: 'service',
@@ -166,7 +167,7 @@ export const readFileTool = tool('ncbigeo_read_file', {
       .min(0)
       .optional()
       .describe(
-        'Line of the header, counted from 1, or 0 when there is none. Default: found from the first lines. Pass it when the columns came out wrong.',
+        `Line of the header, counted from 1, or 0 when there is none. Default: found from the first lines. Pass it when the columns came out wrong. At most ${MAX_LINES_BEFORE_TABLE.toLocaleString('en-US')} lines can come before it.`,
       ),
     genes: z
       .array(z.string())

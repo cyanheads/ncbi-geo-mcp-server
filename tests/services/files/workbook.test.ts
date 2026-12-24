@@ -150,6 +150,27 @@ describe.each(FORMATS)('an %s workbook', (format, write) => {
     expect(sheet).not.toHaveProperty('comment');
   });
 
+  it('has its table within the first 10,000 filled rows', async () => {
+    const notes = Array.from({ length: 10_000 }, (_, index) => [`# ${index}`]);
+    const rows = [
+      ['Gene', 'S1'],
+      ['g1', 1],
+    ];
+    const sheet = await open({ a: [...notes, ...rows] });
+    expect(sheet.leading[0]).toEqual({ line: 10_001, cells: ['Gene', 'S1'] });
+    expect(sheet.comment).toEqual({ line: 10_000, cells: ['# 9999'] });
+
+    const tooFar = {
+      code: JsonRpcErrorCode.ValidationError,
+      message:
+        'No table starts within the first 10,000 lines and 8 MB of the file. One further down cannot be read, with header_row or without.',
+      data: { reason: 'failed' },
+    };
+    const long = { a: [['# first'], ...notes, ...rows] };
+    expect(await outcome(open(long))).toMatchObject(tooFar);
+    expect(await outcome(open(long, { headerRow: 10_002 }))).toMatchObject(tooFar);
+  });
+
   it('has no rows in an empty sheet', async () => {
     const sheet = await open({ a: [] });
     expect(sheet.leading).toEqual([]);

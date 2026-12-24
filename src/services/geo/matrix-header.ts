@@ -21,6 +21,7 @@ import { getServices } from '@/services/services.js';
 import {
   addValue,
   deepFreeze,
+  emailRemover,
   type Fields,
   keptKey,
   type SampleRecord,
@@ -92,6 +93,7 @@ async function readFields(
     copies.set(copy, copy);
     return copy;
   };
+  const clean = emailRemover();
   let part: 'fields' | 'column names' | 'rows' = 'fields';
   for await (const line of lines) {
     if (part === 'column names') {
@@ -116,14 +118,14 @@ async function readFields(
 
     const cells = cellsOf(line);
     if (kind === 'Series') {
-      for (const cell of cells) addValue(series, key, cell);
+      for (const cell of cells) addValue(series, key, cell, clean);
       continue;
     }
     samples ??= cells.map(() => new Map());
     // A line of another length would put values on the wrong samples.
     if (cells.length !== samples.length) throw unrecognizedAnswer(STATIC_HOST);
     for (const [index, sample] of samples.entries()) {
-      addValue(sample, key, copyOf(cells[index] ?? ''));
+      addValue(sample, key, copyOf(cells[index] ?? ''), clean);
     }
   }
   if (!samples || part === 'fields') throw incompleteAnswer(STATIC_HOST);

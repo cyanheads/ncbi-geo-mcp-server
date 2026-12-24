@@ -391,15 +391,18 @@ function unpackAssigned(values: string[]): NamedGene[] {
 
 /** The genes' IDs and symbols, each once. Genes with both come first, so they hold the same place in both lists. */
 function listGenes(genes: NamedGene[]): Pick<FeatureAnnotation, 'geneIds' | 'symbols'> {
-  const geneIds: string[] = [];
-  const symbols: string[] = [];
-  const both = genes.filter(({ id, symbol }) => id && symbol);
-  for (const { id, symbol } of [...both, ...genes.filter((gene) => !both.includes(gene))]) {
-    if (id && !geneIds.includes(id)) geneIds.push(id);
-    if (symbol && !symbols.includes(symbol)) symbols.push(symbol);
+  const geneIds = new Set<string>();
+  const symbols = new Set<string>();
+  const hasBoth = ({ id, symbol }: NamedGene) => Boolean(id && symbol);
+  for (const { id, symbol } of [
+    ...genes.filter(hasBoth),
+    ...genes.filter((gene) => !hasBoth(gene)),
+  ]) {
+    if (id) geneIds.add(id);
+    if (symbol) symbols.add(symbol);
   }
   return {
-    geneIds: geneIds.length > 0 ? geneIds : NO_VALUES,
-    symbols: symbols.length > 0 ? symbols : NO_VALUES,
+    geneIds: geneIds.size > 0 ? [...geneIds] : NO_VALUES,
+    symbols: symbols.size > 0 ? [...symbols] : NO_VALUES,
   };
 }

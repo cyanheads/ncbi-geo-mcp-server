@@ -5,6 +5,7 @@
 
 import { type Cell, isBlank, readNumber } from './cells.js';
 import { isIdentifierName } from './column-profile.js';
+import { freeNames } from './free-name.js';
 import { mostCommon, tally } from './tally.js';
 
 /** A row of a file, with the 1-based line or sheet row it starts at. Blank rows are left out. */
@@ -12,9 +13,6 @@ export interface SourceRow {
   cells: Cell[];
   line: number;
 }
-
-/** Rows read to find a table's delimiter and header. */
-export const LEADING_ROWS = 200;
 
 export interface TableStart {
   /** The first line of the rows. */
@@ -145,8 +143,9 @@ function isSampleLine({ cells }: SourceRow): boolean {
 /** The header with the accession above each name in front of it. One accession can stand over several columns. */
 function labelSamples(header: SourceRow, { cells: above }: SourceRow): SourceRow {
   const starts = above.flatMap((cell, place) => (isBlank(cell) ? [] : place));
+  let at = -1;
   const cells = header.cells.map((name, place) => {
-    const at = starts.findLastIndex((start) => start <= place);
+    if (starts[at + 1] === place) at++;
     const start = starts[at];
     if (start === undefined || isBlank(name)) return name;
     // The last sample has as many columns as the one before it. More can follow that are no sample's.
@@ -277,15 +276,14 @@ export function columnNames(
   const taken = new Set(written);
   const used = new Set<string>();
   const unclear = new Set<string>();
+  const freeName = freeNames((name) => taken.has(name) || used.has(name));
   const names = written.map((name, place) => {
     if (name !== '' && !used.has(name)) {
       used.add(name);
       return name;
     }
     if (name !== '') unclear.add(name);
-    const base = name || unnamed(place);
-    let unique = base;
-    for (let n = 2; taken.has(unique) || used.has(unique); n++) unique = `${base}_${n}`;
+    const unique = freeName(name || unnamed(place));
     used.add(unique);
     unclear.add(unique);
     return unique;

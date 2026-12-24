@@ -295,7 +295,10 @@ export interface OpenTable {
   identifierWarnings?: NotedCells;
   /** Cells of number columns that hold `Inf` or `-Inf`, over every row of the file. */
   infiniteCells: number;
+  /** The first filled lines before the header, each cut where it is very long. */
   preamble: string[];
+  /** How many filled lines the file has there. */
+  preambleTotal: number;
   rowCount: number;
   /** Every row, from the bytes already fetched. Each call starts over. */
   rows(): AsyncGenerator<(string | number | null)[]>;

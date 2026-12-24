@@ -4,6 +4,7 @@
  */
 
 import { z } from '@cyanheads/mcp-ts-core';
+import { MAX_PREAMBLE_CHARACTERS, MAX_PREAMBLE_LINES } from '@/services/ncbi/limits.js';
 import { dataProcessingField, gapsField, pageFields, stagedField } from './shared-output.js';
 import { dataNoticeField } from './submitter-text.js';
 
@@ -29,7 +30,19 @@ const fileField = z
     delimiter: z.string().optional().describe('What separates its columns. Absent for a workbook.'),
     sheet: z.string().optional().describe('The workbook sheet that was read.'),
     sheets: z.array(z.string()).optional().describe('Every sheet of the workbook, for sheet.'),
-    preamble: z.array(z.string()).optional().describe('Lines before the header, as deposited.'),
+    preamble: z
+      .array(z.string())
+      .optional()
+      .describe(
+        `Filled lines before the header, as deposited: at most the first ${MAX_PREAMBLE_LINES}, and at most ${MAX_PREAMBLE_CHARACTERS.toLocaleString('en-US')} characters of each. A line cut there ends in ….`,
+      ),
+    preambleTotal: z
+      .number()
+      .int()
+      .optional()
+      .describe(
+        `Filled lines the file has before its header. Over ${MAX_PREAMBLE_LINES}, preamble leaves out the rest.`,
+      ),
     ownHeaders: z
       .array(
         z
