@@ -6,6 +6,7 @@
 import { type Context, z } from '@cyanheads/mcp-ts-core';
 import {
   type EntrezQuery,
+  type Misses,
   queryAsRead,
   readMisses,
   type SampleFilters,
@@ -180,18 +181,11 @@ export function withoutStudies(
   };
 }
 
-/** One page of matching samples. */
-export async function listSamples(
-  { filters, notices, query, scope, studyType }: SampleSearch,
-  { offset, limit }: Page,
-  ctx: Context,
-): Promise<SampleRows> {
-  const { entrez } = getServices();
-  const answer = await entrez.search(query.term, { offset, limit }, ctx);
-  const { total, uids } = answer;
-  const samples = [...(await entrez.summaries(uids, ctx)).values()];
-
-  const misses = readMisses(query, answer);
+function addSampleNotices(
+  { filters, notices, query, studyType }: SampleSearch,
+  misses: Misses,
+  total: number,
+): void {
   addSearchNotices(notices, {
     kind: 'sample',
     filters,
@@ -200,6 +194,21 @@ export async function listSamples(
     scopeType: studyType,
     total,
   });
+}
+
+/** One page of matching samples. */
+export async function listSamples(
+  search: SampleSearch,
+  { offset, limit }: Page,
+  ctx: Context,
+): Promise<SampleRows> {
+  const { notices, query, scope } = search;
+  const { entrez } = getServices();
+  const answer = await entrez.search(query.term, { offset, limit }, ctx);
+  const { total, uids } = answer;
+  const samples = [...(await entrez.summaries(uids, ctx)).values()];
+
+  addSampleNotices(search, readMisses(query, answer), total);
   if (total > 0 && offset >= total) {
     notices.add(`offset ${offset} is past the end: total is ${total}.`);
   }
@@ -240,10 +249,11 @@ function toSampleRow(sample: EntrezSummary): SampleRow {
 
 /** One page of the studies that hold the matching samples read from `scanFrom` on. */
 export async function countByStudy(
-  { filters, notices, query, scope, studyType }: SampleSearch,
+  search: SampleSearch,
   { offset, limit, scanFrom }: Page & { scanFrom: number },
   ctx: Context,
 ): Promise<SampleRows> {
+  const { filters, notices, query, scope } = search;
   const searched = scope?.accessions ?? filters.studies;
   const within = searched && new Set(searched);
   const scan = await scanSamples(query, { scanFrom, within }, ctx);
@@ -261,14 +271,7 @@ export async function countByStudy(
     };
   });
 
-  addSearchNotices(notices, {
-    kind: 'sample',
-    filters,
-    query,
-    misses,
-    scopeType: studyType,
-    total,
-  });
+  addSampleNotices(search, misses, total);
   if (total > 0 && scanFrom >= total) {
     notices.add(`scan_from ${scanFrom} is past the end: total is ${total}.`);
   } else if (total > 0 && offset >= studiesFound) {

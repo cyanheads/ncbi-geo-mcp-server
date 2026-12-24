@@ -33,6 +33,11 @@ export const offsetInput = z
   .default(0)
   .describe('Items to skip. Pass nextOffset from the previous page.');
 
+/** The canvas a dataframe tool works on. */
+export const requiredCanvasIdInput = CanvasIdSchema.describe(
+  'The canvasId a call with stage returned: 10 characters. Not a table name.',
+);
+
 /** Adds a stage to an earlier canvas. A blank is unset, so read it through {@link clean}. */
 export const canvasIdInput = z
   .union([z.literal(''), CanvasIdSchema])

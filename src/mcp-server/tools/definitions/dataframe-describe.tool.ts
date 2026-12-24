@@ -6,14 +6,13 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import {
   CANVAS_IDENTIFIER_REGEX,
-  CanvasIdSchema,
   type CanvasInstance,
   type TableInfo,
 } from '@cyanheads/mcp-ts-core/canvas';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { countLimit } from '@/mcp-server/tools/count-limit.js';
 import { dataframeError } from '@/mcp-server/tools/dataframe-errors.js';
-import { clean } from '@/mcp-server/tools/inputs.js';
+import { clean, requiredCanvasIdInput } from '@/mcp-server/tools/inputs.js';
 import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
 import { blocks, code, link, table } from '@/mcp-server/tools/shared-output.js';
 import { DATA_NOTICE, dataNoticeField, inline } from '@/mcp-server/tools/submitter-text.js';
@@ -197,9 +196,7 @@ export const dataframeDescribeTool = tool('ncbigeo_dataframe_describe', {
   ],
 
   input: z.object({
-    canvas_id: CanvasIdSchema.describe(
-      'The canvasId a call with stage returned: 10 characters. Not a table name.',
-    ),
+    canvas_id: requiredCanvasIdInput,
     table: z
       .string()
       .optional()

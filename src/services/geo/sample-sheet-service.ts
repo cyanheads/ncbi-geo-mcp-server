@@ -31,7 +31,7 @@ import {
 } from './attributes.js';
 import { readCuratedGroups } from './curated-groups.js';
 import { listMatrixFiles, type MatrixFile, readMatrixFile } from './matrix-header.js';
-import { ORGANISM_SEPARATOR, type SampleRecord, sampleRecord, softRecords } from './soft-parser.js';
+import { organismsOf, type SampleRecord, sampleRecord, softRecords } from './soft-parser.js';
 
 /** Samples read for one GSM list, and the studies they may come from. */
 const MAX_LISTED_SAMPLES = 500;
@@ -319,13 +319,10 @@ async function curatedValues(
 
 function toSheet(studies: string[], study: StudySamples): SampleSheet {
   const { samples, curated, sources, gaps } = study;
-  const organisms = samples.flatMap(({ channels }) =>
-    channels.flatMap(({ organism }) => organism?.split(ORGANISM_SEPARATOR) ?? []),
-  );
   return {
     studies,
     platforms: [...new Set(samples.map(({ platform }) => platform))],
-    organisms: [...new Set(organisms)],
+    organisms: organismsOf(samples),
     ...keyAttributes(samples, curated),
     // One entry for the files of several platforms that share a date.
     sources: [

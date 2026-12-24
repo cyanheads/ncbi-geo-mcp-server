@@ -4,7 +4,7 @@
  */
 
 import type { OpenTable } from '@/services/ncbi/types.js';
-import { type FileColumn, ownHeadersOf, sumsOf } from './file-columns.js';
+import { type FileColumn, ownHeadersOf, quotedNames, sumsOf } from './file-columns.js';
 import type { RefusedFile } from './file-reads.js';
 import type { FileEntry } from './file-table-output.js';
 
@@ -43,12 +43,10 @@ function readEntry(table: OpenTable, shown: readonly FileColumn[], isStacked: bo
 
 function differingEntry(table: OpenTable): FileEntry {
   const { columns } = table;
-  const names = columns.slice(0, NAMED_COLUMNS).map(({ name }) => `"${name}"`);
-  const more = columns.length - names.length;
   return {
     ...describe(table),
     outcome: 'columns_differ',
-    reason: `Its columns are not those of the files read. It has ${columns.length}: ${names.join(', ')}${more > 0 ? `, and ${more} more` : ''}.`,
+    reason: `Its columns are not those of the files read. It has ${columns.length}: ${quotedNames(columns, NAMED_COLUMNS)}.`,
   };
 }
 

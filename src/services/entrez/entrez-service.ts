@@ -121,12 +121,7 @@ export function createEntrezService(): EntrezService {
     },
 
     async summaries(uids, ctx) {
-      const found = new Map(
-        uids.flatMap((uid) => {
-          const summary = kept.get(uid);
-          return summary ? [[uid, summary] as const] : [];
-        }),
-      );
+      const found = heldSummaries(uids, kept);
       const unread = [...new Set(uids)].filter((uid) => !found.has(uid));
       const batches = Array.from({ length: Math.ceil(unread.length / SUMMARY_BATCH) }, (_, index) =>
         unread.slice(index * SUMMARY_BATCH, (index + 1) * SUMMARY_BATCH),
@@ -137,12 +132,7 @@ export function createEntrezService(): EntrezService {
         found.set(summary.uid, summary);
       }
       // In the order asked for, which is the order of the search.
-      return new Map(
-        uids.flatMap((uid) => {
-          const summary = found.get(uid);
-          return summary ? [[uid, summary] as const] : [];
-        }),
-      );
+      return heldSummaries(uids, found);
     },
 
     async studiesForPaper(publication, ctx) {
@@ -225,6 +215,19 @@ function readTermCounts(stack: (string | { term: string; count: string })[]): Te
     parts.push(join(parts.pop() ?? [], right));
   }
   return parts.flat().filter((filter) => filter.length > 0);
+}
+
+/** The summaries `held` has of `uids`, in their order. */
+function heldSummaries(
+  uids: readonly string[],
+  held: { get(uid: string): EntrezSummary | undefined },
+): Map<string, EntrezSummary> {
+  return new Map(
+    uids.flatMap((uid) => {
+      const summary = held.get(uid);
+      return summary ? [[uid, summary] as const] : [];
+    }),
+  );
 }
 
 async function readSummaries(uids: string[], ctx: Context): Promise<EntrezSummary[]> {

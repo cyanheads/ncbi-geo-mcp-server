@@ -16,6 +16,13 @@ export interface FileColumn extends SharedColumn {
   textCells?: TableColumn['textCells'];
 }
 
+/** The first `max` column names, quoted for a message, and how many more there are. */
+export function quotedNames(columns: readonly { name: string }[], max: number): string {
+  const names = columns.slice(0, max).map(({ name }) => `"${name}"`);
+  const more = columns.length - names.length;
+  return `${names.join(', ')}${more > 0 ? `, and ${more} more` : ''}`;
+}
+
 /** The columns of tables that stack, by place. */
 export function fileColumns(tables: readonly OpenTable[]): FileColumn[] {
   return sharedColumns(tables).map((column) => {

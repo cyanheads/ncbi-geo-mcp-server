@@ -3,13 +3,18 @@
  * @module services/files/stack
  */
 
+import { looseText } from '@/services/ncbi/plain-text.js';
 import type { OpenTable, TableColumn } from '@/services/ncbi/types.js';
+import { mostCommon } from './tally.js';
 
 /** A column of one file, or of several stacked ones. */
 export interface SharedColumn {
   /** The submitter's header. Absent where it differs from file to file. */
   header?: string;
-  /** What a selection calls the column: its header, or `value`, `value_1`, `value_2` where that differs. */
+  /**
+   * What a selection calls the column: its header, or `value`, `value_1`, `value_2` where that differs. A name
+   * that a shared header has is passed over.
+   */
   name: string;
   /** Its place in every file's rows. */
   position: number;
@@ -30,12 +35,20 @@ export function sharedColumns(tables: readonly OpenTable[]): SharedColumn[] {
     inOthers(position).some((other) => other?.name !== name),
   );
   const several = differs.filter(Boolean).length > 1;
+  const shared = new Set(
+    first.columns.flatMap(({ name }, position) => (differs[position] ? [] : looseText(name))),
+  );
   let count = 0;
+  const nextName = () => {
+    let name = several ? `value_${++count}` : 'value';
+    while (shared.has(name)) name = `value_${++count}`;
+    return name;
+  };
   return first.columns.map(({ name: header, role, sum, type: firstType }, position) => {
     const others = inOthers(position);
     const type = others.every((other) => other?.type === firstType) ? firstType : 'text';
     return {
-      name: !differs[position] ? header : several ? `value_${++count}` : 'value',
+      name: differs[position] ? nextName() : header,
       position,
       role: others.every((other) => other?.role === role) ? role : type,
       type,
@@ -43,15 +56,6 @@ export function sharedColumns(tables: readonly OpenTable[]): SharedColumn[] {
       ...(others.length === 0 && sum !== undefined && { sum }),
     };
   });
-}
-
-/** The most frequent value and how often it occurs. Of equally frequent ones, the first. */
-function mostCommon<T>(values: readonly T[]): { value: T | undefined; count: number } {
-  const counts = new Map<T, number>();
-  for (const value of values) counts.set(value, (counts.get(value) ?? 0) + 1);
-  let best: { value: T | undefined; count: number } = { value: undefined, count: 0 };
-  for (const [value, count] of counts) if (count > best.count) best = { value, count };
-  return best;
 }
 
 /**

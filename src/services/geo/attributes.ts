@@ -5,6 +5,7 @@
 
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { attributeColumns } from '@/services/canvas/sql-names.js';
+import { tally } from '@/services/files/tally.js';
 import { looseText } from '@/services/ncbi/plain-text.js';
 import type {
   AttributeKey,
@@ -14,7 +15,7 @@ import type {
   SampleSheet,
   Where,
 } from '@/services/ncbi/types.js';
-import type { SampleRecord } from './soft-parser.js';
+import { CHANNELS, type SampleRecord } from './soft-parser.js';
 
 /** One attribute of one sample. The value is empty when the submitter gave a name alone. */
 export interface NamedValue {
@@ -92,7 +93,6 @@ function collect(
   );
 }
 
-const CHANNELS = [1, 2] as const;
 const CHANNEL_FIELDS = [
   'source',
   'organism',
@@ -293,22 +293,16 @@ export function summarizeAttributes(
   valueLimit: number,
 ): AttributeSummary[] {
   return attributes.map((attribute) => {
-    const counts = new Map<string, number>();
-    let samplesWith = 0;
-    for (const { attributes: values } of samples) {
-      const value = values[attribute.key];
-      if (value === undefined) continue;
-      samplesWith++;
-      counts.set(value, (counts.get(value) ?? 0) + 1);
-    }
+    const present = samples.flatMap((sample) => sample.attributes[attribute.key] ?? []);
+    const counts = tally(present);
     const values = [...counts]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, valueLimit);
     return {
       ...attribute,
-      samplesWith,
-      varies: varies(counts.size, samplesWith, samples.length),
+      samplesWith: present.length,
+      varies: varies(counts.size, present.length, samples.length),
       distinct: counts.size,
       values,
       valuesOmitted: counts.size - values.length,

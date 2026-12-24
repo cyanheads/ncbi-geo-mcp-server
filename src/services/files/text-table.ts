@@ -6,6 +6,7 @@
 import { parse } from 'csv-parse/sync';
 import { isBlank } from './cells.js';
 import { LEADING_ROWS, type SourceRow } from './table-shape.js';
+import { tally } from './tally.js';
 
 export type TextEncoding = 'utf-8' | 'windows-1252' | 'utf-16le' | 'utf-16be';
 
@@ -199,8 +200,7 @@ function findDelimiter(lines: readonly string[]): string | undefined {
   let steadiest = 0;
   for (const delimiter of DELIMITERS) {
     const { rows } = splitRows(lines, 1, delimiter, true);
-    const counts = new Map<number, number>();
-    for (const { cells } of rows) counts.set(cells.length, (counts.get(cells.length) ?? 0) + 1);
+    const counts = tally(rows.map(({ cells }) => cells.length));
     let steady = 0;
     for (const [width, count] of counts) {
       const hasShortHeader = width > 2 && counts.get(width - 1) === 1;

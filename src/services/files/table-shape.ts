@@ -5,6 +5,7 @@
 
 import { type Cell, isBlank, readNumber } from './cells.js';
 import { isIdentifierName } from './column-profile.js';
+import { mostCommon, tally } from './tally.js';
 
 /** A row of a file, with the 1-based line or sheet row it starts at. Blank rows are left out. */
 export interface SourceRow {
@@ -68,11 +69,7 @@ function numberPlaces({ cells }: SourceRow, width: number): number[] {
 
 /** The most frequent number of cells in a row. */
 export function usualWidth(rows: readonly SourceRow[]): number {
-  const counts = new Map<number, number>();
-  for (const { cells } of rows) counts.set(cells.length, (counts.get(cells.length) ?? 0) + 1);
-  let usual = 0;
-  for (const [width, count] of counts) if (count > (counts.get(usual) ?? 0)) usual = width;
-  return usual;
+  return mostCommon(rows.map(({ cells }) => cells.length)).value ?? 0;
 }
 
 /** A line over the rows, read for the names it gives the columns that hold numbers. */
@@ -126,8 +123,7 @@ function joinLines(upper: SourceRow, lower: SourceRow): SourceRow {
  */
 function labelGroups(header: SourceRow, above: SourceRow | undefined): SourceRow | undefined {
   const names = header.cells.map((cell) => (isBlank(cell) ? '' : String(cell).trim()));
-  const counts = new Map<string, number>();
-  for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+  const counts = tally(names);
   let label = '';
   const cells = names.map((name, place) => {
     const own = above?.cells[place];

@@ -10,7 +10,7 @@ export interface HeldBody {
   response: Response;
 }
 
-export interface HeldBodyOptions {
+interface HeldBodyOptions {
   /** Ends the request behind the body. */
   abortExchange: (reason: unknown) => void;
   /** Turns a read failure, or the signal's reason, into the error the reader sees. */

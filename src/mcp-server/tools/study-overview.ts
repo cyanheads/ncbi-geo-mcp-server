@@ -22,10 +22,11 @@ import {
   isReadableTable,
   libraryGroups,
   type StandardMatrix,
+  samplesIn,
   singleCellEvidence,
   standardMatrices,
 } from './study-data.js';
-import { gapInMatrices } from './study-matrices.js';
+import { gapInMatrices, geo2rLink } from './study-matrices.js';
 import type { StudyOutput } from './study-output.js';
 
 /** Tables listed for a study; `ncbigeo_list_files` has the rest. */
@@ -62,7 +63,6 @@ export async function describeStudy(
   const members = archive.filter(({ level, inArchive }) => level === 'sample' || inArchive);
   const sampleFiles = members.filter(({ level }) => level === 'sample');
   const submitted = [...files.filter(({ origin }) => origin === 'submitter'), ...members];
-  const hasGeo2r = summaries?.get(entrezUid(record.accession))?.geo2r;
 
   const samples = sheet && {
     count: sheet.samples.length,
@@ -93,9 +93,7 @@ export async function describeStudy(
       ...(readings.files && readings.archive && { filesByType: totalFileTypes(submitted) }),
       ...(sampleFiles.length > 0 && { sampleFiles: countAndSize(sampleFiles) }),
       singleCellEvidence: singleCellEvidence(record, sheet, submitted),
-      ...(hasGeo2r && {
-        geo2rUrl: `https://www.ncbi.nlm.nih.gov/geo/geo2r/?acc=${record.accession}`,
-      }),
+      ...geo2rLink(record.accession, summaries),
     },
     truncated: samples?.attributes.some(({ valuesOmitted }) => valuesOmitted > 0) ?? false,
   };
@@ -194,8 +192,7 @@ function addNotices(
   }
   const missing = matrices.find(({ source }) => source === 'ncbi_counts')?.samplesMissing ?? [];
   if (missing.length > 0) {
-    const samples = missing.length === 1 ? 'sample' : 'samples';
-    notices.add(`NCBI's count matrix leaves out ${missing.length} ${samples}.`);
+    notices.add(`NCBI's count matrix leaves out ${samplesIn(missing.length)}.`);
   }
   if (tables.length > TABLES_LISTED) {
     notices.add(

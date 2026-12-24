@@ -4,10 +4,10 @@
  */
 
 import { disabledTool, tool, z } from '@cyanheads/mcp-ts-core';
-import { CanvasIdSchema } from '@cyanheads/mcp-ts-core/canvas';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { getToolSwitches } from '@/config/server-config.js';
 import { dataframeError } from '@/mcp-server/tools/dataframe-errors.js';
+import { requiredCanvasIdInput } from '@/mcp-server/tools/inputs.js';
 import { Notices, noticeEnrichment, noticeTrailer } from '@/mcp-server/tools/notices.js';
 import { code } from '@/mcp-server/tools/shared-output.js';
 import { inline } from '@/mcp-server/tools/submitter-text.js';
@@ -43,9 +43,7 @@ const definition = tool('ncbigeo_dataframe_drop', {
   ],
 
   input: z.object({
-    canvas_id: CanvasIdSchema.describe(
-      'The canvasId a call with stage returned: 10 characters. Not a table name.',
-    ),
+    canvas_id: requiredCanvasIdInput,
     table: z
       .string()
       .describe('The table or view to delete, by its name in ncbigeo_dataframe_describe.'),

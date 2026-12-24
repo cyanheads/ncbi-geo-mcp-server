@@ -6,7 +6,12 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { countLimit } from '@/mcp-server/tools/count-limit.js';
-import { fileColumns, STACK_COLUMNS, selectColumns } from '@/mcp-server/tools/file-columns.js';
+import {
+  fileColumns,
+  quotedNames,
+  STACK_COLUMNS,
+  selectColumns,
+} from '@/mcp-server/tools/file-columns.js';
 import { fileEntries } from '@/mcp-server/tools/file-entries.js';
 import { findGenes, wantedGenes } from '@/mcp-server/tools/file-genes.js';
 import {
@@ -253,11 +258,9 @@ export const readFileTool = tool('ncbigeo_read_file', {
     const columns = fileColumns(stacked);
     const { selected, unknown } = selectColumns(columns, wantedColumns ?? [], isStacked);
     if (unknown.length > 0) {
-      const names = columns.slice(0, NAMED_COLUMNS).map(({ name }) => `"${name}"`);
-      const more = columns.length - names.length;
       throw ctx.fail(
         'unknown_column',
-        `The table has no column ${unknown.map((name) => `"${name}"`).join(', ')}. Its columns are ${names.join(', ')}${more > 0 ? `, and ${more} more` : ''}.`,
+        `The table has no column ${unknown.map((name) => `"${name}"`).join(', ')}. Its columns are ${quotedNames(columns, NAMED_COLUMNS)}.`,
       );
     }
     const shown = selected.length > 0 ? selected : columns.slice(0, columnsShown);

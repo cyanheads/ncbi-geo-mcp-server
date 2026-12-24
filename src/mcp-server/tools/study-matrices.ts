@@ -7,7 +7,14 @@ import type { Context } from '@cyanheads/mcp-ts-core';
 import { NCBI_COUNTS_PART } from '@/services/matrix/matrix-service.js';
 import { entrezUid, staticDirectory } from '@/services/ncbi/accession.js';
 import { optionalPart } from '@/services/ncbi/call-budget.js';
-import type { Gap, MatrixRef, RemoteFile, Sample, SampleSheet } from '@/services/ncbi/types.js';
+import type {
+  EntrezSummary,
+  Gap,
+  MatrixRef,
+  RemoteFile,
+  Sample,
+  SampleSheet,
+} from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
 import { isReadableTable } from './study-data.js';
 
@@ -30,6 +37,16 @@ export interface StudySource {
   sheet: SampleSheet;
 }
 
+/** GEO's own analysis page of the study, as a field to spread: `{}` when its summary offers none. */
+export function geo2rLink(
+  study: string,
+  summaries: ReadonlyMap<string, EntrezSummary> | undefined,
+): { geo2rUrl?: string } {
+  return summaries?.get(entrezUid(study))?.geo2r
+    ? { geo2rUrl: `https://www.ncbi.nlm.nih.gov/geo/geo2r/?acc=${study}` }
+    : {};
+}
+
 /** Reads what a study has. Throws the `accession_*` reasons. */
 export async function openStudy(study: string, ctx: Context): Promise<StudySource> {
   const { entrez, matrices, sheets } = getServices();
@@ -41,12 +58,11 @@ export async function openStudy(study: string, ctx: Context): Promise<StudySourc
     matrices.locate(study, ctx),
     optionalPart('GEO2R link', gaps, ctx, (part) => entrez.summaries([entrezUid(study)], part)),
   ]);
-  const hasGeo2r = summaries?.get(entrezUid(study))?.geo2r;
   return {
     sheet,
     matrices: located.matrices,
     gaps: distinctGaps([...sheet.gaps, ...located.gaps, ...gaps]),
-    ...(hasGeo2r && { geo2rUrl: `https://www.ncbi.nlm.nih.gov/geo/geo2r/?acc=${study}` }),
+    ...geo2rLink(study, summaries),
   };
 }
 

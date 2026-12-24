@@ -114,7 +114,8 @@ function cellPhrases(texts: readonly string[]): string[] {
   return [...phrases.values()];
 }
 
-const samplesIn = (count: number) => `${count} ${count === 1 ? 'sample' : 'samples'}`;
+/** A count of samples in words: `1 sample`, `3 samples`. */
+export const samplesIn = (count: number) => `${count} ${count === 1 ? 'sample' : 'samples'}`;
 
 /**
  * What the record, the samples, and the file names say that points to single cells, each as `place: words`. It
@@ -171,5 +172,5 @@ export function libraryGroups({ samples }: SampleSheet): LibraryGroup[] {
     group.samples++;
     groups.set(id, group);
   }
-  return [...groups.values()].sort((a, b) => b.samples - a.samples);
+  return [...groups.values()].toSorted((a, b) => b.samples - a.samples);
 }

@@ -99,8 +99,7 @@ function findSheet(names: readonly string[], wanted: string | undefined): number
 }
 
 function toCell(value: CellValue): Cell {
-  if (value === null || typeof value === 'string') return value;
-  if (typeof value === 'number') return value;
+  if (value === null || typeof value === 'string' || typeof value === 'number') return value;
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   return value.toISOString();
 }

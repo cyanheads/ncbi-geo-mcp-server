@@ -26,7 +26,7 @@ export function schemaOf(type: 'VARCHAR' | 'DOUBLE', names: readonly string[]): 
   return names.map((name) => ({ name, type }));
 }
 
-export interface TablePart {
+interface TablePart {
   description: string;
   name: string;
   rows: Iterable<Row> | AsyncIterable<Row>;
@@ -35,7 +35,7 @@ export interface TablePart {
 }
 
 /** A view over the table of the same stage. */
-export interface ViewPart {
+interface ViewPart {
   description: string;
   name: string;
   rowsPerTableRow: number;

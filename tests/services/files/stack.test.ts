@@ -102,6 +102,26 @@ describe('the columns of stacked files', () => {
     ]);
   });
 
+  it('pass over a name the files share, in any case', () => {
+    const one = sharedColumns([
+      sampleTable('GSM1', 'Value', 'S1'),
+      sampleTable('GSM2', 'Value', 'S2'),
+    ]);
+    expect(one.map(({ name }) => name)).toEqual(['Gene', 'Value', 'value_1']);
+
+    const several = sharedColumns([
+      sampleTable('GSM1', 'A_count', 'value_1', 'A_tpm', 'value_3'),
+      sampleTable('GSM2', 'B_count', 'value_1', 'B_tpm', 'value_3'),
+    ]);
+    expect(several.map(({ name }) => name)).toEqual([
+      'Gene',
+      'value_2',
+      'value_1',
+      'value_4',
+      'value_3',
+    ]);
+  });
+
   it('have no sum, since each file has its own', () => {
     const count = columnOf('count', { sum: 5 });
     const [, stacked] = sharedColumns([sampleTable('GSM1', count), sampleTable('GSM2', count)]);

@@ -21,7 +21,7 @@ import {
 import { commonTechnology, type StudyType } from './study-types.js';
 
 /** What {@link EntrezService.search} answers. */
-export type EntrezAnswer = Awaited<ReturnType<EntrezService['search']>>;
+type EntrezAnswer = Awaited<ReturnType<EntrezService['search']>>;
 
 /** Filters both searches take. An absent or `undefined` one is not applied. */
 interface SharedFilters {

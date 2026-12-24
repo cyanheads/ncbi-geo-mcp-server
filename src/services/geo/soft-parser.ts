@@ -29,7 +29,18 @@ export interface SampleRecord extends Omit<Sample, 'attributes'> {
 }
 
 /** Parts several organisms of one channel, as in GEO's own summaries. No scientific name holds it. */
-export const ORGANISM_SEPARATOR = '; ';
+const ORGANISM_SEPARATOR = '; ';
+
+/** The two channels a sample can have. */
+export const CHANNELS = [1, 2] as const;
+
+/** The organisms of the samples' channels, each once. */
+export function organismsOf(samples: readonly SampleRecord[]): string[] {
+  const organisms = samples.flatMap(({ channels }) =>
+    channels.flatMap(({ organism }) => organism?.split(ORGANISM_SEPARATOR) ?? []),
+  );
+  return [...new Set(organisms)];
+}
 
 const keys = (list: string) => list.split(/\s+/);
 const inBothChannels = (list: string) => keys(list).flatMap((key) => [`${key}_ch1`, `${key}_ch2`]);
@@ -193,8 +204,6 @@ export function sampleRecord(fields: Fields, host: NcbiHost, study?: string): Sa
     }),
   );
 }
-
-const CHANNELS = [1, 2] as const;
 
 function channelsOf(fields: Fields): Channel[] {
   const hasSecond =

@@ -21,7 +21,7 @@ import type { NcbiHost } from './hosts.js';
 export function upstreamUnavailable(
   host: NcbiHost,
   problem: string,
-  details: { status?: number; retryAfter?: number } = {},
+  details: { status?: number; retryAfter?: number; incomplete?: true } = {},
   cause?: unknown,
 ): McpError {
   return serviceUnavailable(
@@ -41,15 +41,11 @@ export function unrecognizedAnswer(host: NcbiHost, cause?: unknown): McpError {
  * with it; the request itself has already succeeded, so nothing else does.
  */
 export function incompleteAnswer(host: NcbiHost, cause?: unknown): McpError {
-  return serviceUnavailable(
-    `NCBI's ${host.label} stopped sending before its answer was complete.`,
-    {
-      reason: 'upstream_unavailable',
-      host: host.hostname,
-      part: host.label,
-      incomplete: true,
-    },
-    { cause },
+  return upstreamUnavailable(
+    host,
+    'stopped sending before its answer was complete',
+    { incomplete: true },
+    cause,
   );
 }
 

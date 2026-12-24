@@ -3,7 +3,7 @@
  * @module services/ncbi/expiring-cache
  */
 
-export interface ExpiringCacheOptions<V> {
+interface ExpiringCacheOptions<V> {
   maxAgeMs: number;
   maxEntries: number;
   /** Limits the sum of `weigh` over all entries, such as samples or values held. */

@@ -15,7 +15,7 @@ import type { Accession, AccessionState, Gap } from '@/services/ncbi/types.js';
 import { unrecognizedAnswer, upstreamUnavailable } from '@/services/ncbi/upstream-errors.js';
 import { getServices, type RecordService } from '@/services/services.js';
 import { listMatrixFiles, readMatrixFile } from './matrix-header.js';
-import { ORGANISM_SEPARATOR, softRecords, softText, studyRecord } from './soft-parser.js';
+import { organismsOf, softRecords, softText, studyRecord } from './soft-parser.js';
 
 /** A found accession, as the file server shows it. */
 interface StandIn {
@@ -142,13 +142,9 @@ async function readStandIn(accession: Accession, ctx: Context): Promise<StandIn 
     const files = await Promise.all(names.map((name) => readMatrixFile(id, name, ctx)));
     const [first] = files;
     // The study's lines give its organisms as numbers only. The names are on the samples.
-    const organisms = files.flatMap(({ samples }) =>
-      samples.flatMap(({ channels }) =>
-        channels.flatMap(({ organism }) => organism?.split(ORGANISM_SEPARATOR) ?? []),
-      ),
-    );
+    const organisms = organismsOf(files.flatMap(({ samples }) => samples));
     if (first) {
-      const fields = new Map(first.series).set('sample_organism', [...new Set(organisms)]);
+      const fields = new Map(first.series).set('sample_organism', organisms);
       const { fileDate } = first.header;
       return {
         record: softText({ kind: 'Series', id, fields }),
