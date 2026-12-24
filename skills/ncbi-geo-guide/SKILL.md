@@ -4,7 +4,7 @@ description: Judge GEO data before concluding from ncbigeo_* results. Covers whi
 license: Apache-2.0
 metadata:
   author: cyanheads
-  version: "1.0"
+  version: "1.1"
 ---
 
 ## Scope
@@ -12,7 +12,7 @@ metadata:
 NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts for human studies, the Series Matrix of array studies, and tables that submitters deposited. Keyless.
 
 - Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files are listed with a URL and not read.
-- Raw reads are in SRA. The study record names the SRA study and BioProject.
+- Raw reads are in SRA and are not downloaded. The study record names the SRA study and BioProject, and each sequencing sample its experiment and runs.
 - Nothing is normalized or tested. Fold changes and p-values come from your own calculation, the submitter's results table, or the GEO2R link.
 
 ## Identifiers
@@ -20,7 +20,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 | Identifier | Comes from | Goes to |
 |:--|:--|:--|
 | Study (`GSE164073`) | ncbigeo_search_studies, or the study rows of ncbigeo_search_samples | every other data tool |
-| Sample (`GSM4996084`) | ncbigeo_get_samples, or the example samples of ncbigeo_search_samples | ncbigeo_get_samples, your own groups in ncbigeo_get_expression |
+| Sample (`GSM4996084`) | ncbigeo_get_samples, or ncbigeo_search_samples in either view | ncbigeo_get_samples, ncbigeo_list_files, your own groups in ncbigeo_get_expression. ncbigeo_get_study answers with its study |
 | Platform (`GPL570`) | platforms on a study, or a platform name in either search | both searches, ncbigeo_get_expression |
 | Curated DataSet (`GDS…`) | curatedDataSets on a study row | ncbigeo_get_study, which answers with its study |
 | Attribute key (`tissue`, `ch2:source`, `curated:disease state`) | attributes in ncbigeo_get_study or ncbigeo_get_samples | sample filters and grouping. SQL uses the column ncbigeo_get_samples lists beside the key |
@@ -32,20 +32,26 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 ### Before saying something is absent
 
 - **A study without a standard matrix can still have values.** Most sequencing studies keep them in a submitter's table. Check the submitter tables and the sample-level files before saying there is no data.
-- **A search on attributes finds one spelling.** A filter matches the whole name and the whole value, so `sex: female` misses the records that say `gender: F`. Give every likely name and value: [references/attribute-names.md](references/attribute-names.md). When that still finds little, put the word in the text query or the sample source.
+- **A study that lists no samples still has data.** It is usually a reanalysis of public data: the tables are its own, and the samples behind them are in `reanalysisOf`.
+- **A gene or row ID that is not found may be written another way.** Look at `featureIdExamples` of the matrix, or `examples` of a table's identifier column, and ask again in that form.
+- **A search on attributes finds one spelling.** A filter matches the whole name and the whole value, so `sex: female` misses the records that say `gender: F`. Give every likely name and value: [references/attribute-names.md](references/attribute-names.md). There are no ranges: for ages over 60, list 61, 62, and so on. When that still finds little, put the word in the text query or the sample source.
 - **A paper with no linked study may still have one.** Submitters often leave the PubMed ID out. Search the title's words, then an author with a date range. The article's data availability section usually names the accession.
 - **`not_measured`, `not_checked`, and `unknown_gene` are three answers.** The matrix has no row for the gene; a source was down, so ask again; neither NCBI nor the platform's table has a gene by that name for this organism. None of them means the gene is not expressed.
+- **Ask for a microRNA with its strand**, as in `hsa-miR-21-5p`: `miR` is the mature microRNA and `mir` the stem-loop, whose values on an array are another molecule's. When `nearNames` lists what the platform or file has instead, choose by the name and say which you took; the two strands are different molecules. NCBI's counts have no mature microRNA, only the stem-loop's gene (`MIR21`), so report that as the gene's reads.
 - **Private, deleted, and not found are three answers too.** Report the date that comes with the first two.
 - **Read `gaps` first.** Whatever it lists was not looked at.
 
 ### Before counting
 
 - **A sample can sit in several studies**: a SuperSeries and its parts, or a later study that reuses it. Count distinct GSM accessions, not the sum over studies.
+- **A reanalysis repeats its source's data, possibly under no shared accession.** Read `reanalysisOf` and `reanalyzedBy` before pooling, and count the subjects once.
+- **NCBI's counts can cover only part of a study.** `samplesWithCounts` or `samplesWithoutCounts` in ncbigeo_get_study says which samples. Check that before comparing groups.
 - **In ncbigeo_search_samples, a study's matching count is final only when `complete` is true.** Otherwise read on, or search that study alone.
 - **A sample is not always a subject.** Look for a patient, donor, or replicate attribute, and for titles that differ only in a replicate number. Repeat arrays of one tumor, or several libraries from one donor, are not independent observations.
 
 ### Before grouping
 
+- **In a wide cohort, ask only for what you need.** Pick keys from ncbigeo_get_study and pass them as `attributes`. For the range of a numeric trait, read its `numeric` there instead of paging samples or writing SQL.
 - **Read titles and descriptions when the attributes do not separate the groups.** Older studies often name the group only there. Build the groups yourself from the accessions.
 - **One attribute can go by two names within a study.** GSE31210 writes `age (years)` on 241 samples and `age` on 5. Compare how many samples have a value with the sample count, and read `ungrouped`.
 - **Two-channel arrays: find the reference before anything else.** Read both channels of a few samples. The channel that holds the same material everywhere is the reference. It is channel 2 in GSE178748 and channel 1 in GSE145082, so never assume.
@@ -77,15 +83,19 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 
 ## Workflows
 
-**A paper to a gene's values.** Search studies by the PMID or DOI. Open each study found, since one may be a SuperSeries of the rest. Choose the attribute that separates the groups, then read the genes grouped by it. If no matrix has values, read the submitter's table and use the columns matched to samples.
+**A paper to a gene's values.** Search studies by the PMID, PMCID, or DOI. Open each study found, since one may be a SuperSeries of the rest. Choose the attribute that separates the groups, then read the genes grouped by it. If no matrix has values, read the submitter's table and use the columns matched to samples.
+
+**A study that lists no samples.** Read its own tables with ncbigeo_read_file. For the samples behind them, pass the GSM accessions of `reanalysisOf` to ncbigeo_get_samples as `samples`, without `study`: a call reads 500 and returns the rest in `deferred`. Open its GSE accessions as studies.
+
+**Sample groups to raw reads.** Settle the groups, then call ncbigeo_get_samples for them with `include: ["identifiers"]` and take `srr` from `runs`. An empty `runs` means SRA has no public run. No `runs` beside an `srx` means they were not read, so repeat the call. A page of many samples takes longer with identifiers.
 
 **A submitter's table with unmatched columns.** List the study's files and read the table without genes, to see its columns and how each was matched. Set the unmatched columns beside the unmatched samples' titles, the descriptions in the sample sheet, and `skippedAccessions`. Name the pairs you can support, and say which columns stay unassigned. Load the table with `stage`, and join on `gsm` only for the columns that have one.
 
 **A trait to a cohort.** Search samples by the trait, with alternatives and a study type. Open the promising studies and check how each one words the trait. Load their sample sheets onto one canvas, and select the cohort in SQL.
 
-**Correlating a gene with a measurement.** Load the genes for that study. The samples table comes with them, and its attributes are text. In DuckDB: `corr(e.value, TRY_CAST(s.ch1_mmse AS DOUBLE))`, with `e` joined to `s` on `gsm`.
+**Correlating a gene with a measurement.** Load the genes for that study. The samples table comes with them, and its attributes are text. In DuckDB: `corr(e.value, TRY_CAST(s.ch1_mmse AS DOUBLE))`, with `e` joined to `s` on `gsm`. `TRY_CAST` turns text such as `>89` or `56 years` into NULL without a word, so count the NULLs before you report a mean or a correlation.
 
-**SQL tables.** Any call that stages returns a `canvas_id` and the names of its tables. Describe the canvas for the column names, then query it. Pass the same `canvas_id` to later calls to put more studies beside the first. Names start with the study's accession, and a table narrowed to some genes or samples ends in a hash, so it never replaces the full one. Tables expire a day after the canvas was last used.
+**SQL tables.** Any call that stages returns `staged`, with the `canvasId` and the names of its tables. Describe the canvas for the column names, then query it. Pass that ID as `canvas_id` to later calls to put more studies beside the first. Names start with the study's accession, a sample's for one of its files, or `samples` or `files` when no one study holds them all. A load narrowed to some genes or samples has a hash in its names, so it never replaces the full one. Tables expire a day after the canvas was last used. SQL compares text with its case and accents, unlike `where`. A matrix of a microRNA array has a `microrna` column to filter by.
 
 | Table | One row per |
 |:--|:--|
