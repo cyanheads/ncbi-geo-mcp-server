@@ -12,6 +12,7 @@ import type { Gap, GeneRef, GeneResolution, HumanGeneTable } from '@/services/nc
 import { unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
 import { type GeneService, getServices } from '@/services/services.js';
 import { HUMAN_TAX_ID, readHumanGeneTable } from './human-gene-table.js';
+import { ensemblGene, systematicId } from './systematic-ids.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -59,6 +60,9 @@ const AnswerSchema = z.object({
             gene_id: z.string(),
             symbol: z.string().optional(),
             locus_tag: z.string().optional(),
+            nomenclature_authority: z
+              .object({ authority: z.string().optional(), identifier: z.string().optional() })
+              .optional(),
             description: z.string().optional(),
             tax_id: z.string().optional(),
             taxname: z.string().optional(),
@@ -161,8 +165,8 @@ function isHuman(organism: string): boolean {
 export function readQuery(input: string): Query {
   const text = plainText(input);
   if (/^\d+$/.test(text)) return { form: 'gene_id', key: text.replace(/^0+(?=\d)/, '') };
-  const ensembl = /^(ENS[A-Z]*G\d{11})(?:\.\d+)?$/i.exec(text)?.[1];
-  if (ensembl) return { form: 'ensembl_id', key: ensembl.toUpperCase() };
+  const ensembl = ensemblGene(text);
+  if (ensembl) return { form: 'ensembl_id', key: ensembl };
   return { form: 'name', key: spellGreek(text) };
 }
 
@@ -219,9 +223,16 @@ function findInTable({ form, key }: Query, table: HumanGeneTable): Outcome | und
  * A gene's locus tag as tables write it. NCBI puts a prefix before the systematic names of some organisms:
  * `Dmel_CG4027`, `CELE_T04C12.6`, `SPOM_SPBC32H8.12C`.
  */
-export function locusTagsOf({ locusTag }: GeneRef): string[] {
-  if (!locusTag) return [];
-  return [...new Set([locusTag.replace(/^(?:Dmel|CELE|SPOM)_/i, ''), locusTag])];
+export function locusTagsOf({ locusTag, authorityId }: GeneRef): string[] {
+  const names = new Set<string>();
+  if (locusTag) {
+    names.add(locusTag.replace(/^(?:Dmel|CELE|SPOM)_/i, ''));
+    names.add(locusTag);
+    const id = systematicId(locusTag);
+    if (id) names.add(id.name);
+  }
+  if (authorityId) names.add(authorityId);
+  return [...names];
 }
 
 /**
@@ -233,7 +244,12 @@ function chooseByName(name: string, genes: GeneRef[]): Outcome | undefined {
   const wanted = name.toLowerCase();
   const isWanted = (other: string) => other.toLowerCase() === wanted;
   const official = genes.filter(({ symbol }) => symbol !== undefined && isWanted(symbol));
-  const tagged = genes.filter((gene) => locusTagsOf(gene).some(isWanted));
+  const systematic = systematicId(name)?.name.toLowerCase();
+  const exact = genes.filter((gene) => locusTagsOf(gene).some(isWanted));
+  const tagged =
+    exact.length || !systematic
+      ? exact
+      : genes.filter((gene) => locusTagsOf(gene).some((id) => id.toLowerCase() === systematic));
   const [named, as] =
     official.length > 0 ? [official, 'symbol' as const] : [tagged, 'locus_tag' as const];
   const aliased = genes.filter((gene) => !named.includes(gene) && gene.synonyms.some(isWanted));
@@ -315,6 +331,11 @@ async function searchGenes(
   const reports = await inBatches(searchable, SEARCH_BATCH_SIZE, async (batch) => {
     const anyOf = batch
       .map(({ form, key }) => {
+        const systematic = form === 'name' && systematicId(key);
+        if (systematic) {
+          const names = new Set([key, systematic.tag]);
+          return [...names].map((name) => `"${searchPhrase(name)}"[All Fields]`).join(' OR ');
+        }
         const term = form === 'gene_id' ? key : `"${searchPhrase(key)}"`;
         return `${term}[${SEARCH_FIELDS[form]}]`;
       })
@@ -383,6 +404,11 @@ async function readReports(path: string, ctx: Context): Promise<Report[]> {
     for (const { gene, query = [] } of answer.reports ?? []) {
       // A discontinued Gene ID is reported without an organism.
       if (!gene?.tax_id) continue;
+      const { authority, identifier } = gene.nomenclature_authority ?? {};
+      const family = identifier && systematicId(identifier)?.family;
+      const confirmed =
+        (family === 'flybase' && authority === 'FLYBASE') ||
+        (family === 'wormbase' && authority === 'WormBase');
       reports.push({
         queries: query,
         organism: gene.taxname,
@@ -391,6 +417,7 @@ async function readReports(path: string, ctx: Context): Promise<Report[]> {
           geneId: gene.gene_id,
           ...(gene.symbol && { symbol: gene.symbol }),
           ...(gene.locus_tag && { locusTag: gene.locus_tag }),
+          ...(confirmed && identifier && { authorityId: identifier }),
           synonyms: gene.synonyms ?? [],
           ensemblIds: gene.ensembl_gene_ids ?? [],
           ...(gene.description && { description: gene.description }),

@@ -3,6 +3,7 @@
  * @module services/files/column-profile
  */
 
+import { identifierFamily } from '@/services/genes/systematic-ids.js';
 import type { NotedCells, TableColumn } from '@/services/ncbi/types.js';
 import { type Cell, isBlank, isInfinite, isNumberWithComma, readNumber } from './cells.js';
 
@@ -19,9 +20,6 @@ const DAY_AND_MONTH = new RegExp(`^(?:\\d{1,2}-${MONTH}|${MONTH}-\\d{1,2})$`, 'i
 /** Excel's numbers for the dates it makes of gene names, 2000 to mid-2031. */
 const isDateNumber = (value: number) =>
   Number.isInteger(value) && value >= 36_526 && value <= 48_000;
-
-/** An Ensembl gene ID, alone or before other identifiers in the cell. */
-const ENSEMBL_GENE = /^ENS[A-Z]*G\d{11}(?:\.\d+)?\s*(?:$|\/\/|[;,|])/i;
 
 /** An Ensembl gene ID run together with something else, which no lookup of a whole identifier can find. */
 const ENSEMBL_COMPOUND = /^ENS[A-Z]*G\d{11}/i;
@@ -41,6 +39,7 @@ export class ColumnProfile {
   #dropped = 0;
   #geneIds = 0;
   #ensemblIds = 0;
+  #systematicIds = 0;
   /** Text such as `0,14`. */
   #withComma = 0;
   /** Text that is no ID of either kind. */
@@ -73,7 +72,9 @@ export class ColumnProfile {
       this.filled++;
       note(this.#texts, cell);
       if (isNumberWithComma(text)) this.#withComma++;
-      if (ENSEMBL_GENE.test(text)) this.#ensemblIds++;
+      const family = identifierFamily(text.split(/\/\/|[;,|]/, 1)[0]?.trim() ?? '');
+      if (family === 'ensembl') this.#ensemblIds++;
+      else if (family) this.#systematicIds++;
       else if (GENE_IDS.test(text)) this.#geneIds++;
       else if (!ENSEMBL_COMPOUND.test(text)) this.#words++;
       if (DAY_AND_MONTH.test(text)) note(this.#dates, cell);
@@ -115,10 +116,12 @@ export class ColumnProfile {
   }
 
   /** What most cells with a value are, whatever the column is called. */
-  get holds(): 'gene_id' | 'ensembl' | 'words' | undefined {
+  get holds(): 'gene_id' | 'ensembl' | 'systematic' | 'words' | undefined {
     const isMost = (count: number) => count * 2 > this.#numbers + this.#texts.count;
     if (isMost(this.#ensemblIds)) return 'ensembl';
     if (isMost(this.#geneIds)) return 'gene_id';
+    if (this.#systematicIds && isMost(this.#systematicIds + this.#ensemblIds + this.#words))
+      return 'systematic';
     return isMost(this.#words) ? 'words' : undefined;
   }
 
@@ -207,6 +210,7 @@ export function isIdentifierName(text: string): boolean {
  */
 function identifierType(name: string, profile: ColumnProfile): TableColumn['idType'] {
   if (profile.holds === 'ensembl') return 'ensembl';
+  if (profile.holds === 'systematic') return 'other';
   if (profile.holds === 'gene_id' && GENE_ID_NAMES.has(plain(name))) return 'gene_id';
   return profile.holds === 'words' && SYMBOL_NAMES.has(plain(name)) ? 'symbol' : undefined;
 }

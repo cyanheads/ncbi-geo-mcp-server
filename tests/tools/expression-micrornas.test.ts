@@ -366,6 +366,7 @@ describe('a microRNA without a row', () => {
   it('is not checked while the table that could have it is down', async () => {
     serveRows(['a']);
     serveNoAnnotation(ncbi, 'GPL1');
+    ncbi.missing('platforms/GPLnnn/GPL1/soft/GPL1_family.soft.gz');
     ncbi.viewer({ acc: 'GPL1', view: 'data' }, status(503));
     const { data } = await getExpression({ genes: ['hsa-miR-21-5p'] });
     expect(unresolvedOf(data)).toEqual([['hsa-miR-21-5p', 'not_checked']]);

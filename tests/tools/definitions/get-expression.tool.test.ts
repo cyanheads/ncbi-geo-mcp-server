@@ -394,6 +394,7 @@ describe('an input without a row', () => {
 
   it('is not said to be unmeasured while a gene table is down', async () => {
     serveFour();
+    ncbi.missing('platforms/GPLnnn/GPL1/soft/GPL1_family.soft.gz');
     ncbi.viewer({ acc: 'GPL1', view: 'data' }, status(503));
     serveGeneNames(ncbi, ['TP53', 'ALB'], [TP53, { id: '213', symbol: 'ALB' }]);
     const { data } = await getExpression({ study: 'GSE900', genes: ['TP53', 'ALB'] });
@@ -670,6 +671,26 @@ describe('groups', () => {
     expect(data.notice).toBe(
       'Values that differ in letter case are groups of their own: "gg" and "Gg" in genotype. Where they mean the same, list their samples in groups to join them.',
     );
+  });
+
+  it('selects the one genotype named by where before grouping', async () => {
+    serveFour({
+      samples: [
+        { gsm: 'GSM901', characteristics: ['genotype: gg'] },
+        { gsm: 'GSM902', characteristics: ['genotype: Gg'] },
+        { gsm: 'GSM903', characteristics: ['genotype: GG'] },
+      ],
+      values: { GPL1: [['p1', 1, 2, 6]] },
+    });
+    const { data, text } = await getExpression({
+      study: 'GSE900',
+      genes: ['TP53'],
+      where: [{ attribute: 'genotype', values: ['Gg'] }],
+      group_by: ['genotype'],
+    });
+    expect(data.matrices[0]?.groups).toMatchObject([{ name: 'Gg', sampleCount: 1 }]);
+    expect(data.matrices[0]?.features[0]?.summary.mean).toBe(2);
+    expect(text).toContain('GSM902');
   });
 
   it('hold a word with and without its accent, and where selects the same samples', async () => {
@@ -2215,8 +2236,8 @@ describe('failures', () => {
   });
 
   it.each([
-    ['genes', 101, 100],
-    ['features', 201, 200],
+    ['genes', 501, 500],
+    ['features', 501, 500],
     ['samples', 1001, 1000],
   ])('refuses %s over the most it takes', async (field, count, most) => {
     const list = Array.from({ length: count }, (_, n) => `GSM${n}`);

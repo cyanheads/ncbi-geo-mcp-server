@@ -5,6 +5,7 @@
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import { HUMAN_TAX_ID } from '@/services/genes/human-gene-table.js';
+import { systematicKey } from '@/services/genes/systematic-ids.js';
 import { entrezUid } from '@/services/ncbi/accession.js';
 import { optionalPart } from '@/services/ncbi/call-budget.js';
 import { modifiedDate } from '@/services/ncbi/dates.js';
@@ -18,6 +19,7 @@ import type {
   Gap,
   MatrixHeader,
   MatrixRef,
+  MatrixRowIds,
   MatrixRows,
   RemoteFile,
 } from '@/services/ncbi/types.js';
@@ -71,6 +73,7 @@ export function createMatrixService(): MatrixService {
         ref.compressedBytes,
         ref.sampleIds,
         [...featureIds].sort(),
+        featureIds.systematicIds && [...featureIds.systematicIds].sort(),
       ]);
       const known = extracted.get(key);
       if (known) return copyOf(known);
@@ -108,7 +111,7 @@ async function openFile(url: string, opts: { range?: string }, ctx: Context): Pr
 async function collect(
   matrix: AsyncIterable<MatrixRow>,
   sampleCount: number,
-  featureIds: ReadonlySet<string>,
+  featureIds: MatrixRowIds,
 ): Promise<MatrixRows> {
   const rows: MatrixRows['rows'] = new Map();
   const sums = new Float64Array(sampleCount);
@@ -129,7 +132,10 @@ async function collect(
       if (value < min) min = value;
       if (value > max) max = value;
     }
-    if (!featureIds.has(featureId)) continue;
+    if (!featureIds.has(featureId)) {
+      const key = featureIds.systematicIds && systematicKey(featureId);
+      if (!key || !featureIds.systematicIds?.has(key)) continue;
+    }
     // One of the two rows would hide the other.
     if (rows.has(featureId)) {
       throw upstreamUnavailable(STATIC_HOST, 'sent a matrix with two rows of the same ID');

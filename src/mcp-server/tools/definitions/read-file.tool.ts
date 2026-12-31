@@ -173,10 +173,10 @@ export const readFileTool = tool('ncbigeo_read_file', {
       ),
     genes: z
       .array(z.string())
-      .max(100)
+      .max(500)
       .optional()
       .describe(
-        "Keep rows for any of these genes: symbols, aliases, locus tags, NCBI Gene IDs, or Ensembl gene IDs of the study's organisms. Finds a gene by every identifier NCBI has for it, so Cyp2b10 finds ENSMUSG00000030483. MicroRNAs too, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene. With contains, a row has to pass both.",
+        "Keep rows for up to 500 symbols, aliases, locus tags, NCBI Gene IDs, Ensembl gene IDs or systematic IDs such as Os01g0884300, FBgn0004837 and WBGene00006789. An Ensembl remapping or _PAR_Y suffix selects only that copy. See geneMatches for each input's resolved genes. A resolved synonym can supply the species of miR-21. MicroRNAs too, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene. With contains, a row has to pass both.",
       ),
     contains: z
       .string()

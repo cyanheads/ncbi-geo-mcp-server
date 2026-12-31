@@ -94,6 +94,20 @@ describe('decodedChunks', () => {
     expect(await text(response, limits)).toBe('0123456789');
   });
 
+  it('counts a prefix as it streams, even when the full file is larger', async () => {
+    const { response } = body(Buffer.from('0123456789'), 5, { 'content-length': '50000000000' });
+    const chunks = decodedChunks(
+      response,
+      { storedBytes: 5, decodedBytes: 5 },
+      testContext(),
+      'prefix',
+    );
+    expect((await chunks.next()).value).toEqual(Buffer.from('01234'));
+    expect(await outcome(chunks.next())).toMatchObject({
+      data: { reason: 'read_limit_exceeded', limitBytes: 5 },
+    });
+  });
+
   it('stops at the limit of stored bytes when no length was given', async () => {
     const { response, state } = body(Buffer.alloc(50_000, 'x'), 1000);
     const limits = { storedBytes: 10_000, decodedBytes: 1_000_000 };

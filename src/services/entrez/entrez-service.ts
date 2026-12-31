@@ -6,15 +6,19 @@
 import { type Context, z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { parseAccession } from '@/services/ncbi/accession.js';
+import { optionalPart } from '@/services/ncbi/call-budget.js';
 import { isoDate } from '@/services/ncbi/dates.js';
 import { removeEmails } from '@/services/ncbi/email-addresses.js';
 import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
 import { EUTILS_HOST } from '@/services/ncbi/hosts.js';
+import { MENTION_QUEUE_WAIT_MS } from '@/services/ncbi/limits.js';
 import { looseText, plainText } from '@/services/ncbi/plain-text.js';
 import type { EntrezSummary } from '@/services/ncbi/types.js';
 import { unrecognizedAnswer } from '@/services/ncbi/upstream-errors.js';
 import { type EntrezService, getServices, type TermCount } from '@/services/services.js';
 import { quoted } from './field-tags.js';
+import { readPmcArticle } from './pmc-article.js';
+import { articlesNaming } from './pmc-search.js';
 import { type Publication, readPublication } from './publication.js';
 import { buildPlatformQuery, isStudyUid, readMisses, studyOfUid, taxon } from './query-builder.js';
 import { createRunReader } from './sra-runs.js';
@@ -77,16 +81,20 @@ const SummarySchema = z.object({
 
 /** A paper's summary in PubMed. A PMID without one has an `error` in its place. */
 const PaperSchema = z.object({
+  uid: z.string(),
+  error: z.undefined().optional(),
   articleids: z.array(z.object({ idtype: z.string(), value: z.string() })),
 });
 
 const LinksSchema = z.object({
-  linksets: z.array(
-    z.object({
-      ERROR: z.undefined().optional(),
-      linksetdbs: z.array(z.object({ links: z.array(z.string()) })).optional(),
-    }),
-  ),
+  linksets: z
+    .array(
+      z.object({
+        ERROR: z.undefined().optional(),
+        linksetdbs: z.array(z.object({ links: z.array(z.string()) })).optional(),
+      }),
+    )
+    .min(1),
 });
 
 /** Builds the search service. It keeps the summaries it has read: the tools for one study ask for the same few. */
@@ -94,6 +102,37 @@ export function createEntrezService(): EntrezService {
   const kept = new ExpiringCache<EntrezSummary>({ maxAgeMs: 15 * 60 * 1000, maxEntries: 10_000 });
 
   const service: EntrezService = {
+    articlesNaming,
+
+    async namedStudies({ pmid, pmcid }, gaps, ctx) {
+      const id =
+        pmcid ??
+        (await optionalPart('PubMed Central ID', gaps, ctx, async (part) => {
+          const params = { db: 'pubmed', id: pmid };
+          const { result } = await getServices().http.eutils(
+            'esummary',
+            params,
+            SummariesSchema,
+            part,
+            MENTION_QUEUE_WAIT_MS,
+          );
+          const { data } = PaperSchema.safeParse(result[pmid]);
+          if (
+            data?.uid !== pmid ||
+            !data.articleids.some(({ idtype, value }) => idtype === 'pubmed' && value === pmid)
+          ) {
+            throw unrecognizedAnswer(EUTILS_HOST);
+          }
+          const pmc = data.articleids.find(({ idtype }) => idtype === 'pmc');
+          if (pmc && !/^PMC[1-9]\d*$/.test(pmc.value)) throw unrecognizedAnswer(EUTILS_HOST);
+          return pmc?.value;
+        }));
+      if (!id) return {};
+      const namedStudies = await optionalPart('PubMed Central full text', gaps, ctx, async (part) =>
+        readPmcArticle(await getServices().http.pmcArticle(id, part), id, pmid, part),
+      );
+      return { pmcid: id, ...(namedStudies && { namedStudies }) };
+    },
     /** At most 10,000 UIDs a call, newest release first. */
     async search(term, { offset, limit }, ctx) {
       const params = { db: 'gds', term, retstart: String(offset), retmax: String(limit) };
@@ -317,8 +356,11 @@ async function pmidsOfPmcid(pmcid: string, ctx: Context): Promise<string[]> {
   let isAllRead = isWhole;
   const holders = pmids.filter((pmid) => {
     const { data } = PaperSchema.safeParse(result[pmid]);
-    if (!data) isAllRead = false;
-    return data?.articleids.some(({ idtype, value }) => idtype === 'pmc' && value === pmcid);
+    if (data?.uid !== pmid) {
+      isAllRead = false;
+      return false;
+    }
+    return data.articleids.some(({ idtype, value }) => idtype === 'pmc' && value === pmcid);
   });
   if (holders.length === 0 && !isAllRead) throw unrecognizedAnswer(EUTILS_HOST);
   return holders;

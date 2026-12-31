@@ -345,6 +345,96 @@ it('does not say that a SuperSeries without samples repeats those of its parts',
 });
 
 describe('a paper', () => {
+  const front =
+    '<front><article-meta><article-id pub-id-type="pmcid">PMC13718877</article-id><article-id pub-id-type="pmid">42960311</article-id></article-meta></front>';
+
+  function servePmc(xml: string) {
+    ncbi.eutils('elink', {}, paperLinks);
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '42960311': 'PMC13718877' }));
+    ncbi.eutils('efetch', { db: 'pmc' }, [() => new Response(xml)]);
+  }
+
+  it('distinguishes a full article with no accessions from missing text', async () => {
+    servePmc(
+      `<pmc-articleset><article>${front}<body><p>No data.</p></body></article></pmc-articleset>`,
+    );
+    const { data, text } = await search({ publication: '42960311' });
+    expect(data.publication?.namedStudies).toEqual([]);
+    expect(text).toContain('PMC mentions: none');
+    expect(data).not.toHaveProperty('gaps');
+  });
+
+  it.each([
+    `<pmc-articleset><article>${front}</article></pmc-articleset>`,
+    '<pmc-articleset><error id="13718877">The following PMCID is not available: 13718877</error></pmc-articleset>',
+  ])('discloses unavailable text', async (xml) => {
+    servePmc(xml);
+    const { data, text } = await search({ publication: '42960311' });
+    expect(data.publication).toEqual({ pmid: '42960311', pmcid: 'PMC13718877', studyCount: 0 });
+    expect(data).not.toHaveProperty('gaps');
+    expect(text).toContain('mentions are unknown');
+  });
+
+  it.each([
+    '<pmc-articleset/>',
+    `<pmc-articleset><article>${front}<body>GSE1</body>`,
+    `<pmc-articleset><article>${front.replace('42960311', '123')}<body>GSE1</body></article></pmc-articleset>`,
+    `<pmc-articleset><article>${front.replace('PMC13718877', 'PMC123')}<body>GSE1</body></article></pmc-articleset>`,
+    '<pmc-articleset><error id="13718877">Upstream failed</error></pmc-articleset>',
+  ])('reports failed or mismatched XML as a gap', async (xml) => {
+    servePmc(xml);
+    const { data, text } = await search({ publication: '42960311' });
+    expect(data.publication).toEqual({ pmid: '42960311', pmcid: 'PMC13718877', studyCount: 0 });
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central full text' }]);
+    expect(text).toContain('Missing from this answer');
+    expect(text).not.toContain('GSE1');
+  });
+
+  it('reports an unread PubMed summary as a gap before attempting full text', async () => {
+    servePmc('');
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({}));
+    const { data, text } = await search({ publication: '42960311' });
+    expect(data.publication).toEqual({ pmid: '42960311', studyCount: 0 });
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central ID' }]);
+    expect(text).toContain('PubMed Central ID');
+    expect(ncbi.requests().some(({ params }) => params.db === 'pmc')).toBe(false);
+  });
+
+  it('returns the primary answer before the call deadline even when PMC stalls', async () => {
+    servePmc('');
+    ncbi.eutils('efetch', { db: 'pmc' }, [stalled]);
+    const answer = callTool(searchStudiesTool, { publication: '42960311' });
+    await clock.advance(46_000);
+    const { data, text } = await clock.settle(answer);
+    expect(data.publication).toEqual({ pmid: '42960311', pmcid: 'PMC13718877', studyCount: 0 });
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central full text' }]);
+    expect(text).toContain('ran out of time');
+  });
+
+  it('keeps a verified PMCID across failed PMC retries', async () => {
+    servePmc('');
+    ncbi.eutils('efetch', { db: 'pmc' }, [status(503)]);
+    const { data, text } = await search({ publication: '42960311' });
+    expect(data.publication).toEqual({ pmid: '42960311', pmcid: 'PMC13718877', studyCount: 0 });
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central full text' }]);
+    expect(text).toContain('503');
+    expect(ncbi.requests().filter(({ params }) => params.db === 'pmc')).toHaveLength(3);
+  });
+
+  it('propagates caller cancellation during the optional read', async () => {
+    servePmc('');
+    ncbi.eutils('efetch', { db: 'pmc' }, [stalled]);
+    const caller = new AbortController();
+    const answer = callTool(
+      searchStudiesTool,
+      { publication: '42960311' },
+      { signal: caller.signal },
+    );
+    await clock.advance(3_000);
+    expect(ncbi.requests().at(-1)?.params.db).toBe('pmc');
+    caller.abort();
+    expect((await clock.settle(answer)).failure?.code).toBe(JsonRpcErrorCode.RequestCancelled);
+  });
   const SHARED =
     'These studies share a paper. One may be a SuperSeries that repeats the others: check with ncbigeo_get_study before counting samples across them.';
   const DOI = '10.1016/j.stem.2021.04.028';
@@ -352,10 +442,44 @@ describe('a paper', () => {
   /** The paper of PMID 34022129, with its two studies, both of which match. */
   function servePaper(): void {
     ncbi.eutils('esummary', {}, summaries(realRecords()));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '99999999': undefined }));
     ncbi.eutils('elink', {}, paperLinks);
     const studies = found(['200165477', '200164073']);
     ncbi.eutils('esearch', {}, answerBy({ pubmed: found(['34022129']), gse: studies }));
   }
+
+  it.each([
+    '42960311',
+    'https://pubmed.ncbi.nlm.nih.gov/42960311/',
+    'PMC13718877',
+    'https://pmc.ncbi.nlm.nih.gov/articles/PMC13718877/',
+    '10.7759/cureus.117166',
+    'https://doi.org/10.7759/cureus.117166',
+  ])('reports mentions for %s apart from the filtered GEO results', async (publication) => {
+    ncbi.eutils('esearch', { db: 'pubmed' }, found(['42960311']));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '42960311': 'PMC13718877' }));
+    ncbi.eutils('elink', {}, paperLinks);
+    ncbi.eutils('efetch', { db: 'pmc', id: '13718877', retmode: 'xml' }, [
+      () =>
+        new Response(
+          '<pmc-articleset><article><front><article-meta><article-id pub-id-type="pmcid">PMC13718877</article-id><article-id pub-id-type="pmid">42960311</article-id></article-meta></front><body><p>GSE292137, gse292137</p></body></article></pmc-articleset>',
+        ),
+    ]);
+    const { data, text } = await search({ publication, organism: 'mouse', offset: 5 });
+    expect(data).toMatchObject({
+      total: 0,
+      studies: [],
+      publication: {
+        pmid: '42960311',
+        pmcid: 'PMC13718877',
+        studyCount: 0,
+        namedStudies: ['GSE292137'],
+      },
+    });
+    expect(data.notice).toContain('authors, titles and dates');
+    expect(text).toContain('PMC mentions: GSE292137');
+    expect(ncbi.requests('eutils').filter(({ path }) => path === 'esummary.fcgi')).toHaveLength(1);
+  });
 
   it('by PMID returns the studies GEO links to it, and warns of counting samples twice', async () => {
     servePaper();
@@ -466,7 +590,7 @@ describe('a paper', () => {
       offset: 0,
       publication: { pmid: '99999999', studyCount: 0 },
       notice:
-        'No GEO study lists this paper. Many submitters never link one: search the title words or an author.',
+        'No GEO study lists this paper. PubMed Central full text could not be read, so mentions are unknown. Search the title words or an author.',
     });
     expect(data).not.toHaveProperty('queryAsRead');
     expect(text).toContain('Showing 0 of 0 studies');
@@ -503,6 +627,7 @@ describe('a paper', () => {
     servePaper();
     ncbi.eutils('esearch', {}, found([], { counts: { '"zebrafish"[ORGN]': 212_000 } }));
     const { data } = await search({ publication: '34022129', organism: 'zebrafish' });
+    expect(ncbi.requests('eutils').map(({ path }) => path)).toEqual(['elink.fcgi', 'esearch.fcgi']);
     expect(terms()).toEqual([
       'gse[ETYP] AND ("zebrafish"[ORGN]) AND ("GSE165477"[ACCN] OR "GSE164073"[ACCN])',
     ]);

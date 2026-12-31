@@ -33,6 +33,18 @@ const ref: MatrixRef = {
 };
 
 describe('extract', () => {
+  it('caches exact probe and systematic selections separately, preserving the full feature ID', async () => {
+    ncbi.file(FILE, gz(matrix.replace('"201746_at"', '"AT5G10140.1"')));
+    const ids = new Set(['AT5G10140']);
+    const systematic = Object.assign(new Set(ids), { systematicIds: new Set(['at5g10140']) });
+    const extract = (wanted: Set<string>) =>
+      clock.settle(services.matrices.extract(ref, wanted, testContext()));
+    expect((await extract(ids)).rows.size).toBe(0);
+    expect([...(await extract(systematic)).rows.keys()]).toEqual(['AT5G10140.1']);
+    expect([...(await extract(systematic)).rows.keys()]).toEqual(['AT5G10140.1']);
+    expect((await extract(ids)).rows.size).toBe(0);
+    expect(ncbi.requests()).toHaveLength(2);
+  });
   it('returns the asked rows, with the range and sums of the whole file', async () => {
     ncbi.file(FILE, gz(matrix), { chunkBytes: 97 });
     const read = await clock.settle(

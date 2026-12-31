@@ -10,6 +10,7 @@ import {
   libraryGroups,
   singleCellEvidence,
   standardMatrices,
+  valueTables,
 } from '@/mcp-server/tools/study-data.js';
 import type {
   MatrixHeader,
@@ -246,6 +247,23 @@ describe('isReadableTable', () => {
     ['norm_counts.tsv.gz', 'TSV', { origin: 'ncbi' }, false],
   ] as const)('of %s (%s, %j) is %s', (name, type, fields, expected) => {
     expect(isReadableTable(file(name, type, fields))).toBe(expected);
+  });
+});
+
+describe('tables of values', () => {
+  it('keeps readmes readable but leaves them out of suggestions', () => {
+    const documents = [
+      'GSE1_README.txt',
+      'GSE1_read_me.tsv.gz',
+      'GSE1_Comp_ReadMe_notes.xlsx',
+      'read-me.txt',
+    ];
+    const data = ['GSE1_reads.txt', 'GSE1_read_counts.txt', 'GSE1_spreadmeasurements.txt'];
+    const files = [...documents, ...data].map((name) =>
+      file(name, name.endsWith('xlsx') ? 'XLSX' : 'TXT'),
+    );
+    expect(files.every(isReadableTable)).toBe(true);
+    expect(valueTables(files, files).map(({ name }) => name)).toEqual(data);
   });
 });
 

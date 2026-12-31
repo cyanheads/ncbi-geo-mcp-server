@@ -95,7 +95,7 @@ function spellingsOf(key: string, samples: readonly Sample[]): Map<string, Spell
   );
 }
 
-/** The values of an attribute that a `where` cannot tell apart, since it ignores letter case. */
+/** Values grouped separately by case, even when their accents also differ. */
 function casingsOf(key: string, spellings: ReadonlyMap<string, Spellings>): Spellings[] {
   const names = [...spellings.values()].flatMap(({ values }) => values.slice(0, 1));
   const alike = [...Map.groupBy(names, looseText).values()];

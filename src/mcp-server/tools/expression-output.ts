@@ -12,7 +12,7 @@ import { dataNoticeField } from './submitter-text.js';
 const inputKind = z
   .enum(['symbol', 'locus_tag', 'alias', 'gene_id', 'ensembl_id', 'mirna', 'feature_id'])
   .describe(
-    'What the input was read as. locus_tag: a systematic name such as YFL039C. mirna: a microRNA. feature_id: a row ID.',
+    'What the input was read as. locus_tag: a systematic gene identifier such as YFL039C, a FlyBase ID or a WormBase ID. mirna: a microRNA. feature_id: a row ID.',
   );
 
 const statsFields = {
@@ -51,6 +51,23 @@ const matrixSample = z
 const matrixFeature = z
   .object({
     featureId: z.string().describe('Row ID as the matrix writes it. Pass it in features.'),
+    site: z
+      .object({
+        chromosome: z.string().describe('Chromosome without the chr prefix.'),
+        position: z.number().int().positive().describe('Probe position from MAPINFO.'),
+        genomeBuild: z.string().describe('Reference build for this probe. It can vary by row.'),
+        geneRegions: z
+          .array(z.string())
+          .optional()
+          .describe(
+            'Distinct regions for the matched genes. A row requested by ID or with unpaired annotations lists all regions.',
+          ),
+        island: z.string().optional().describe('Relation to a UCSC CpG island as published.'),
+      })
+      .optional()
+      .describe(
+        'Methylation probe site when the platform supplies its coordinates and genome build.',
+      ),
     genes: z
       .array(z.object(geneFields).describe('One gene.'))
       .describe('Every gene the row measures. Empty when the gene tables read name none for it.'),
@@ -164,7 +181,7 @@ const matrix = z
             source: z
               .enum(['ncbi', 'submitter', 'human_gene_table'])
               .describe(
-                "ncbi: NCBI's annotation of the platform. submitter: the platform's own table. human_gene_table: NCBI's table for its counts.",
+                "ncbi: NCBI's annotation of the platform. submitter: the platform table or the EPIC manifest for GPL21145 and GPL23976. human_gene_table: NCBI's table for its counts.",
               ),
             date: z.string().optional().describe('Date of the table, YYYY-MM-DD.'),
             url: z.string().describe('URL of the table.'),
@@ -252,7 +269,9 @@ export const expressionOutput = z.object({
         .describe('One file.'),
     )
     .optional()
-    .describe("The submitter's tables that may hold the values instead."),
+    .describe(
+      "The submitter's tables that may hold values, excluding readmes and MTX label lists.",
+    ),
   matrices: z.array(matrix).describe('The matrices that hold the selected samples.'),
   nextOffset: z
     .number()
@@ -283,7 +302,7 @@ export const expressionOutput = z.object({
               'unknown_feature',
             ])
             .describe(
-              'unknown_gene: neither NCBI nor the gene tables read have such a gene for this organism. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. not_measured: no row maps to it, which is not zero expression. not_checked: a source could not be read; gaps says which. platform_not_annotated: no table read ties rows to genes or, for a microRNA, to the kind of input given, name or accession; use features, with row IDs such as those in featureIdExamples of the matrix. unknown_feature: no row has this ID; featureIdExamples shows how the matrix writes them.',
+              'unknown_gene: neither NCBI nor the gene tables read have such a gene for this organism. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. not_measured: no row maps to it, which is not zero expression. not_checked: a source could not be read; gaps says which. platform_not_annotated: the available annotation cannot identify this gene or this kind of microRNA name or accession. Use features with row IDs such as those in featureIdExamples of the matrix. unknown_feature: no row has this ID; featureIdExamples shows how the matrix writes them.',
             ),
           candidates: z
             .array(

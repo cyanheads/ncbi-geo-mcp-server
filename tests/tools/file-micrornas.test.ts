@@ -50,6 +50,17 @@ const statuses = ({ geneMatches }: Data) =>
   geneMatches.map(({ input, status: found, nearNames = [] }) => [input, found, ...nearNames]);
 
 describe('a microRNA', () => {
+  it('shows the spelling found in a file when a gene symbol matches by a microRNA alias', async () => {
+    serveTable(['miRNA', 'S1'], ['hsa-miR-21', 5], ['hsa-miR-21*', 7]);
+    serveGeneNames(ncbi, ['MIR21', 'miR-21'], [MIR21]);
+    const { data, text } = await readFile({ genes: ['MIR21', 'miR-21'] });
+    expect(data.geneMatches.map(({ identifiers }) => identifiers)).toEqual([
+      ['hsa-miR-21'],
+      ['hsa-miR-21'],
+    ]);
+    expect(text).not.toContain('hsa-mir-21');
+  });
+
   it('selects the row with its whole name, and no gene is looked up', async () => {
     serveSmallRna();
     const { data, rows } = await readFile({ genes: ['HSA-MIR-21-5P'] });
@@ -144,7 +155,7 @@ describe('a microRNA without a row', () => {
     expect(data.rows).toEqual([]);
     expect(text).toContain('| Identifiers found | Candidates | Near names |');
     expect(rows('`hsa-miR-21*`')).toEqual([
-      '| `hsa-miR-21*` | ambiguous | 0 |  |  |  | hsa-miR-21-5p, hsa-miR-21-3p |',
+      '| `hsa-miR-21*` | ambiguous | 0 |  |  |  | hsa-miR-21-5p, hsa-miR-21-3p |  |',
     ]);
   });
 
@@ -281,6 +292,44 @@ describe('a gene service that does not answer', () => {
 
 describe('a load into SQL', () => {
   const canvas = useCanvas();
+
+  it('uses just the species of a corresponding synonym, preserving the requested mature form', async () => {
+    const others = [
+      'hsa-mir-21',
+      'hsa-miR-21*',
+      'hsa-miR-21-5p',
+      'hsa-miR-21-1',
+      'hsa-miR-21.1',
+      'hsa-miR-210',
+      'mmu-miR-21',
+    ];
+    serveTable(['miRNA', 'S1'], ['hsa-miR-21', 1], ...others.map((name) => [name, 2]));
+    serveGeneNames(ncbi, ['miR-21'], [MIR21]);
+    const { data, text } = await readFile({ genes: ['miR-21'], stage: true });
+    expect(data.rows).toEqual([['hsa-miR-21', '1']]);
+    expect(data.geneMatches).toMatchObject([
+      { genes: [{ geneId: '406991', symbol: 'MIR21' }], identifiers: ['hsa-miR-21'] },
+    ]);
+    expect(text).toContain('MIR21 (406991)');
+    expect(data.notice ?? '').not.toContain('alias');
+    const { canvasId = '', tables = [] } = data.staged ?? {};
+    const name = tables.find(({ name }) => !/_(?:samples|columns)$/.test(name))?.name;
+    expect(await canvas.rows({ canvasId }, `SELECT mirna FROM ${name}`)).toEqual([
+      { mirna: 'hsa-miR-21' },
+    ]);
+  });
+
+  it('never guesses between two qualifying species', async () => {
+    serveTable(['miRNA', 'S1'], ['hsa-miR-21', 1], ['mmu-miR-21', 2]);
+    serveGeneNames(
+      ncbi,
+      ['miR-21'],
+      [{ ...MIR21, synonyms: ['miR-21', 'hsa-mir-21', 'mmu-mir-21'] }],
+    );
+    const { data } = await readFile({ genes: ['miR-21'] });
+    expect(data.rows).toEqual([]);
+    expect(data.geneMatches[0]?.nearNames).toEqual(['hsa-miR-21', 'mmu-miR-21']);
+  });
 
   it('holds the row of a gene, without those that name another microRNA beside it', async () => {
     serveTable(

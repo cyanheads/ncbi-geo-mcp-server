@@ -11,7 +11,6 @@ import {
   microRnaToken,
   tokenFinder,
 } from '@/services/files/row-filter.js';
-import type { ResolvedGene } from '@/services/genes/gene-service.js';
 import {
   canNameGene,
   isMicroRna,
@@ -19,12 +18,14 @@ import {
   type MicroRnaQuery,
   matureOfStemLoop,
   nearMicroRnas,
+  qualifiedMatureName,
   readMicroRnaQuery,
   textsOf,
 } from '@/services/genes/microrna-names.js';
 import { rowIdsNamingGene } from '@/services/genes/platform-annotation-service.js';
+import { canIdentify, ensemblGene, mappedCopyGene } from '@/services/genes/systematic-ids.js';
 import { plainText } from '@/services/ncbi/plain-text.js';
-import type { GeneRef, OpenTable, TableColumn } from '@/services/ncbi/types.js';
+import type { GeneRef, OpenTable } from '@/services/ncbi/types.js';
 import { type GeneLookups, genesNamed } from './gene-rows.js';
 import type { StemLoopMatch } from './stem-loops.js';
 
@@ -46,6 +47,8 @@ interface WantedGene {
   names: Tokens;
   /** For a microRNA, the identifiers of its gene. They count only when no {@link names} is found. */
   ofGene?: Tokens;
+  /** An otherwise identical mature name with its species supplied by a resolved synonym. */
+  qualified?: Tokens;
 }
 
 const NO_TOKENS: Tokens = new Map();
@@ -54,7 +57,7 @@ const toTokens = (names: readonly string[]): Tokens =>
   new Map(names.map((name) => [name.toLowerCase(), name]));
 
 /** A gene ID without the version a table's own are compared without. */
-const withoutVersion = (input: string) => input.replace(/^(ENS[A-Z]*\d+)\.\d+$/i, '$1');
+const withoutVersion = (input: string) => ensemblGene(input) ?? input;
 
 /** A microRNA by its token, written as the caller has it. */
 const microRnaTokens = (query: MicroRnaQuery): Tokens =>
@@ -85,31 +88,43 @@ export function wantedGenes(inputs: readonly string[], lookups: GeneLookups): Wa
   const isAskedOfAll = answers.length > 0 && !answers.includes(undefined);
   return inputs.map((input, place) => {
     const found = answers.flatMap((answer) => answer?.[place] ?? []);
-    const resolved = found.filter((one): one is ResolvedGene => one.status === 'resolved');
-    const genes = resolved.map(({ gene }) => gene);
+    const resolved = found.filter((one) => one.status === 'resolved');
+    const genes = [...new Map(resolved.map(({ gene }) => [gene.geneId, gene])).values()];
+    const identifiers = genes.flatMap((gene) => [gene.geneId, ...rowIdsNamingGene(gene)]);
+    const synonyms = genes.flatMap((gene) => gene.synonyms);
+    const candidates = found.flatMap((one) => (one.status === 'ambiguous' ? one.candidates : []));
     const microRna = readMicroRnaQuery(input);
-    if (microRna && isMicroRna(input)) {
+    if (microRna && (microRna.accession || microRna.name?.form === 'mature')) {
+      const qualified = microRna.name && qualifiedMatureName(microRna.name, synonyms);
       return {
         input,
         microRna,
         genes,
-        candidates: genesNamed(found),
+        candidates: isMicroRna(input) ? genesNamed(found) : candidates,
         isAskedOfAll,
         names: microRnaTokens(microRna),
-        ofGene: inGeneRows(genes.flatMap((gene) => [gene.geneId, ...rowIdsNamingGene(gene)])),
+        ...(qualified && { qualified: microRnaTokens({ name: qualified }) }),
+        ofGene: inGeneRows(identifiers),
         // Those that name a microRNA are the stem-loop's names, or this one's without its species.
-        aliases: inGeneRows(
-          genes.flatMap(({ synonyms }) => synonyms.filter((name) => !readMicroRnaQuery(name))),
-        ),
+        aliases: inGeneRows(synonyms.filter((name) => !readMicroRnaQuery(name))),
       };
     }
-    const candidates = found.flatMap((one) => (one.status === 'ambiguous' ? one.candidates : []));
     // Where the input is itself an alias, it waits with the others. A name no organism knows is looked for as it is.
     const isAlias = resolved.length > 0 && resolved.every(({ as }) => as === 'alias');
     const isAmbiguous = resolved.length === 0 && candidates.length > 0;
-    const asGiven =
-      isAlias || isAmbiguous || microRna ? [] : [input, plainText(input)].map(withoutVersion);
-    const synonyms = genes.flatMap((gene) => gene.synonyms);
+    const text = plainText(input);
+    // A remapping or PAR suffix identifies one row. The resolved gene alone cannot distinguish it.
+    if (mappedCopyGene(text)) {
+      return {
+        input,
+        genes,
+        candidates,
+        isAskedOfAll,
+        names: toTokens([text]),
+        aliases: NO_TOKENS,
+      };
+    }
+    const asGiven = isAlias || isAmbiguous || microRna ? [] : [input, text].map(withoutVersion);
     return {
       input,
       ...(microRna && { microRna }),
@@ -117,10 +132,7 @@ export function wantedGenes(inputs: readonly string[], lookups: GeneLookups): Wa
       candidates: genes.length > 0 ? [] : candidates,
       isAskedOfAll,
       names: new Map([
-        ...toTokens([
-          ...asGiven,
-          ...genes.flatMap((gene) => [gene.geneId, ...rowIdsNamingGene(gene)]),
-        ]),
+        ...toTokens([...asGiven, ...identifiers]),
         ...(microRna && genes.length === 0 ? microRnaTokens(microRna) : []),
       ]),
       aliases: microRna ? aliasesOfForm(microRna, synonyms) : toTokens(synonyms),
@@ -132,6 +144,7 @@ export interface GeneMatch {
   candidates?: GeneRef[];
   /** The column that names the gene, by its name in a selection. */
   column?: string;
+  genes?: Pick<GeneRef, 'geneId' | 'symbol'>[];
   /** The identifiers found, as NCBI writes them, and microRNAs as the file does. */
   identifiers?: string[];
   input: string;
@@ -170,20 +183,26 @@ export async function findGenes(
   columnNames: readonly string[],
 ): Promise<GeneSearch> {
   const all = new Set(
-    wanted.flatMap(({ names, ofGene = NO_TOKENS, aliases }) =>
-      [names, ofGene, aliases].flatMap((tokens) => [...tokens.keys()]),
+    wanted.flatMap(({ names, qualified = NO_TOKENS, ofGene = NO_TOKENS, aliases }) =>
+      [names, qualified, ofGene, aliases].flatMap((tokens) => [...tokens.keys()]),
     ),
   );
   const found: (GeneRow & { places: Map<string, number> })[] = [];
   const inFile: FileMicroRnas = { names: new Map(), symbols: new Map(), texts: new Map() };
-  const hasMicroRna = wanted.some(({ microRna }) => microRna);
+  const hasMicroRna = wanted.some(
+    ({ microRna, aliases }) => microRna || [...aliases.values()].some(readMicroRnaQuery),
+  );
+  const spellings = new Map<string, Set<string>>();
+  const families = tables.map(() => new Set<string>());
   if (all.size > 0) {
     for (const [place, table] of tables.entries()) {
-      const find = tokenFinder(table.columns, all);
+      const find = tokenFinder(table.columns, all, families[place]);
       const findMicroRnas = hasMicroRna ? microRnaFinder(table.columns) : undefined;
       const findSymbols = hasMicroRna ? microRnaSymbolFinder(table.columns) : undefined;
       for await (const cells of table.rows()) {
         for (const { token, name, text } of findMicroRnas?.(cells) ?? []) {
+          const key = text.toLowerCase();
+          if (all.has(key)) spellings.set(key, (spellings.get(key) ?? new Set()).add(text));
           if (inFile.texts.has(token)) continue;
           inFile.texts.set(token, text);
           if (name) inFile.names.set(token, name);
@@ -206,15 +225,17 @@ export async function findGenes(
   const stemLoops: StemLoopMatch[] = [];
   const used = new Set<string>();
   const matches = wanted.map((gene): GeneMatch => {
-    const { names, ofGene = NO_TOKENS, aliases } = gene;
-    const tokens = [names, ofGene, aliases].find(has) ?? names;
+    const { names, qualified = NO_TOKENS, ofGene = NO_TOKENS, aliases } = gene;
+    const tokens = [names, qualified, ofGene, aliases].find(has) ?? names;
     if (tokens === aliases) byAlias.push(gene.input);
     for (const token of tokens.keys()) used.add(token);
 
     const identifiers = [...tokens].filter(([token]) => present.has(token));
     const rows = found.filter(({ places }) => identifiers.some(([token]) => places.has(token)));
     const [first] = rows;
-    if (!first) return { input: gene.input, rows: 0, ...problemOf(gene, tables, inFile) };
+    const genes = gene.genes.map(({ geneId, symbol }) => ({ geneId, ...(symbol && { symbol }) }));
+    const resolution = { input: gene.input, ...(genes.length > 0 && { genes }) };
+    if (!first) return { ...resolution, rows: 0, ...problemOf(gene, families, inFile) };
     const { name } = gene.microRna ?? {};
     if (name && identifiers.every(([token]) => inFile.texts.has(token))) {
       const matureNames = matureOfStemLoop(name, inFile.names.values());
@@ -223,11 +244,14 @@ export async function findGenes(
     const positions = identifiers.flatMap(([token]) => first.places.get(token) ?? []);
     const column = columnNames[Math.min(...positions)];
     return {
-      input: gene.input,
+      ...resolution,
       status: 'matched',
       rows: rows.length,
       ...(column !== undefined && { column }),
-      identifiers: identifiers.map(([token, written]) => inFile.texts.get(token) ?? written),
+      identifiers: identifiers.flatMap(([token, written]) => {
+        const names = spellings.get(token);
+        return names ? [...names] : [inFile.texts.get(token) ?? written];
+      }),
     };
   });
   return {
@@ -251,7 +275,7 @@ interface FileMicroRnas {
 
 function problemOf(
   gene: WantedGene,
-  tables: readonly OpenTable[],
+  tables: readonly ReadonlySet<string>[],
   inFile: FileMicroRnas,
 ): Pick<GeneMatch, 'status' | 'candidates' | 'nearNames'> {
   const { name, accession } = gene.microRna ?? {};
@@ -277,24 +301,16 @@ function problemOf(
 }
 
 function geneProblemOf(
-  { genes, candidates, isAskedOfAll }: WantedGene,
-  tables: readonly OpenTable[],
+  { input, genes, candidates, isAskedOfAll }: WantedGene,
+  tables: readonly ReadonlySet<string>[],
 ): Pick<GeneMatch, 'status' | 'candidates'> {
   if (candidates.length > 0) return { status: 'ambiguous', candidates };
   if (!isAskedOfAll) return { status: 'not_searchable' };
   if (genes.length === 0) return { status: 'unknown_gene' };
-  const isSearchable = tables.every(({ columns }) =>
-    columns.some((column) => genes.some((gene) => canName(column, gene))),
+  if (mappedCopyGene(plainText(input)) && !tables.every((families) => families.has('ensembl')))
+    return { status: 'not_searchable' };
+  const isSearchable = tables.every((families) =>
+    genes.some((gene) => canIdentify(gene, families)),
   );
   return { status: isSearchable ? 'no_row' : 'not_searchable' };
-}
-
-/** Whether a column holds a kind of identifier that NCBI gives the gene. Without one, no row can be told to be its. */
-function canName(
-  { role, idType }: TableColumn,
-  { symbol, locusTag, ensemblIds }: GeneRef,
-): boolean {
-  if (role !== 'identifier') return false;
-  if (idType === 'symbol') return (symbol ?? locusTag) !== undefined;
-  return idType === 'ensembl' ? ensemblIds.length > 0 : idType === 'gene_id';
 }

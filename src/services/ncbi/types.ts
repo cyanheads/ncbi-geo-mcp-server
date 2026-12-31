@@ -159,6 +159,7 @@ export interface RemoteFile {
 }
 
 export interface GeneRef {
+  authorityId?: string;
   description?: string;
   ensemblIds: string[];
   geneId: string;
@@ -181,6 +182,15 @@ export type GeneResolution =
   | { input: string; status: 'ambiguous'; candidates: GeneRef[] }
   | { input: string; status: 'unknown_gene' };
 
+/** Genomic location as given for one probe on its own reference build. */
+export interface ProbeSite {
+  chromosome: string;
+  geneRegions?: string[];
+  genomeBuild: string;
+  island?: string;
+  position: number;
+}
+
 export interface FeatureAnnotation {
   ensemblIds: string[];
   featureId: string;
@@ -191,7 +201,10 @@ export interface FeatureAnnotation {
   microRNAs?: string[];
   /** miRBase accessions in the row: `MIMAT0000076` of a mature microRNA, `MI0000077` of a stem-loop. */
   mirbaseIds?: string[];
+  site?: ProbeSite;
   symbols: string[];
+  /** Parallel transcript lists before deduplication, only when genes can have different regions. */
+  transcripts?: { names: string[]; regions: string[] };
 }
 
 export interface MatrixRef {
@@ -360,9 +373,14 @@ export interface SampleMatch {
   unmatchedSamples: { gsm: string; title: string }[];
 }
 
+/** Exact feature IDs, plus any systematic gene identifiers that may carry a version in a matrix. */
+export interface MatrixRowIds extends ReadonlySet<string> {
+  systematicIds?: ReadonlySet<string>;
+}
+
 export interface MatrixSelection {
   /** Absent selects every row. */
-  featureIds?: ReadonlySet<string>;
+  featureIds?: MatrixRowIds;
   samples: Sample[];
   totals?: number[];
 }

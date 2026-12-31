@@ -320,6 +320,22 @@ describe('selectSamples', () => {
     expect(selectSamples(sheet, {})).toHaveLength(3);
   });
 
+  it('prefers a casing on the whole sheet for each requested value independently', async () => {
+    const sheet = await oneChannel(
+      ['genotype: gg'],
+      ['genotype: Gg'],
+      ['genotype: GG'],
+      ['genotype: Wild'],
+      [],
+    );
+    expect(where(sheet, 'genotype', 'gg')).toEqual(['GSM1']);
+    expect(where(sheet, 'genotype', 'Gg', 'GG', 'WILD')).toEqual(['GSM2', 'GSM3', 'GSM4']);
+    expect(where(sheet, 'genotype', 'gG')).toEqual(['GSM1', 'GSM2', 'GSM3']);
+    expect(where(sheet, 'genotype', 'gg', 'gG')).toEqual(['GSM1', 'GSM2', 'GSM3']);
+    const filter = { attribute: 'Genotype', values: ['gg'] };
+    expect(selectSamples(sheet, { where: [filter], samples: ['GSM2'] })).toEqual([]);
+  });
+
   it('matches a whole value, with typed quotes, dashes, and copied backslashes', async () => {
     const sheet = await oneChannel(
       ['dose: 5–10 mg'],

@@ -303,6 +303,24 @@ describe('filters', () => {
     expect(both.data.notice).toBeUndefined();
   });
 
+  it('keeps the genotype selected by case on both surfaces', async () => {
+    serveFour({
+      samples: [
+        { gsm: 'GSM901', characteristics: ['genotype: GG'] },
+        { gsm: 'GSM902', characteristics: ['genotype: Gg'] },
+        { gsm: 'GSM903', characteristics: ['genotype: gg'] },
+      ],
+    });
+    const { data, text } = await getSamples({
+      study: 'GSE900',
+      where: [{ attribute: 'genotype', values: ['gg'] }],
+    });
+    expect(data.matched).toBe(1);
+    expect(gsmsOf(data)).toEqual(['GSM903']);
+    expect(text).toContain('GSM903');
+    expect(text).not.toMatch(/GSM90[12]/);
+  });
+
   it('find a value as people type and paste it', async () => {
     const accented = 'Sjögren’s'.normalize('NFC');
     serveFour({

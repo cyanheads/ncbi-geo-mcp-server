@@ -99,6 +99,24 @@ function formOf(mir: string): MicroRnaName['form'] {
   return mir.endsWith('R') ? 'mature' : 'stem_loop';
 }
 
+/** A stem-loop synonym can establish the species of a mature name, but no other part of it. */
+export function qualifiedMatureName(
+  name: MicroRnaName,
+  synonyms: readonly string[],
+): MicroRnaName | undefined {
+  if (name.form !== 'mature' || name.species) return;
+  let qualified: MicroRnaName | undefined;
+  for (const synonym of synonyms) {
+    const alias = readMicroRnaQuery(synonym)?.name;
+    if (!alias?.species) continue;
+    const candidate = readMicroRnaName(`${alias.species}-${name.text}`);
+    if (!candidate || candidate.key !== alias.key.replace(/^\w+/, 'mature')) continue;
+    if (qualified && qualified.species !== alias.species) return;
+    qualified = candidate;
+  }
+  return qualified;
+}
+
 /** Whether an accession, in capitals, is that of a mature microRNA. The others are of stem-loops. */
 export const isMatureId = (accession: string) => accession.startsWith('MIMAT');
 

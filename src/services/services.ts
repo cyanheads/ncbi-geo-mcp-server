@@ -16,6 +16,7 @@ import type {
   HumanGeneTable,
   MatrixHeader,
   MatrixRef,
+  MatrixRowIds,
   MatrixRows,
   MatrixSelection,
   OpenTable,
@@ -41,13 +42,16 @@ import type {
 export interface NcbiHttp {
   /** `path` follows `datasets/v2/`, with its caller-supplied segments already percent-encoded. */
   datasets<T>(path: string, schema: z.ZodType<T>, ctx: Context): Promise<T>;
-  /** Adds `retmode`, `tool`, and the configured identity to `params`. */
+  /** Adds `retmode`, `tool`, and the configured identity. A shorter queue wait leaves room for primary searches. */
   eutils<T>(
     util: 'esearch' | 'esummary' | 'elink',
     params: Record<string, string>,
     schema: z.ZodType<T>,
     ctx: Context,
+    maxWaitMs?: number,
   ): Promise<T>;
+  /** The JATS article set for one PubMed Central ID. */
+  pmcArticle(pmcid: string, ctx: Context): Promise<string>;
   /**
    * SRA's table of the public runs of these experiments: CSV with a header line. An experiment without a public run
    * has no row, and a long list can lose some that have one. `undefined` when SRA knows none of the accessions.
@@ -110,6 +114,24 @@ export interface TermCount {
 }
 
 export interface EntrezService {
+  /** PMC mentions, separate from the citations GEO records. */
+  articlesNaming(
+    study: string,
+    gaps: Gap[],
+    ctx: Context,
+  ): Promise<
+    | {
+        total: number;
+        articles: { pmcid: string; pmid?: string; title?: string; date?: string }[];
+      }
+    | undefined
+  >;
+  /** Full-text mentions in a resolved paper. An absent list means the text could not be read. */
+  namedStudies(
+    paper: { pmid: string; pmcid?: string },
+    gaps: Gap[],
+    ctx: Context,
+  ): Promise<{ pmcid?: string; namedStudies?: string[] }>;
   /** The GPL accession for an accession or a platform name. */
   platform(nameOrAccession: string, organism: string | undefined, ctx: Context): Promise<string>;
   /**
@@ -163,7 +185,7 @@ export interface PlatformAnnotationService {
 }
 
 export interface MatrixService {
-  extract(ref: MatrixRef, featureIds: ReadonlySet<string>, ctx: Context): Promise<MatrixRows>;
+  extract(ref: MatrixRef, featureIds: MatrixRowIds, ctx: Context): Promise<MatrixRows>;
   locate(gse: string, ctx: Context): Promise<{ matrices: MatrixRef[]; gaps: Gap[] }>;
   rows(
     ref: MatrixRef,

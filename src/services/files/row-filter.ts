@@ -12,15 +12,13 @@ import {
   readMicroRnaRowId,
   readMicroRnaSymbol,
 } from '@/services/genes/microrna-names.js';
+import { identifierFamily, systematicKey } from '@/services/genes/systematic-ids.js';
 import { looseFinder } from '@/services/ncbi/plain-text.js';
 import type { TableColumn, TableSelection } from '@/services/ncbi/types.js';
-import type { Cell } from './cells.js';
+import { type Cell, parseNumber } from './cells.js';
 
 /** What parts several identifiers in one cell. */
 const SEPARATOR = /\/{2,3}|[;,|]/;
-
-/** An Ensembl ID with its version, in lower case. */
-const ENSEMBL_VERSION = /^(ens[a-z]*\d+)\.\d+$/;
 
 /** One of the wanted identifiers in a row, and the place of the column that holds it. */
 export interface FoundToken {
@@ -104,16 +102,38 @@ const lower = (cell: Cell | undefined) => String(cell ?? '').toLowerCase();
 export function tokenFinder(
   columns: readonly TableColumn[],
   wanted: ReadonlySet<string>,
+  families?: Set<string>,
 ): (cells: readonly Cell[]) => FoundToken[] {
-  const identifiers = columns.flatMap(({ role, idType }, position) =>
-    role === 'identifier' ? [{ position, holdsGeneIds: idType === 'gene_id' }] : [],
+  const identifiers = columns.flatMap(({ role, idType, name }, position) =>
+    role === 'identifier'
+      ? [
+          {
+            position,
+            holdsGeneIds: idType === 'gene_id',
+            holdsSymbols:
+              idType === 'symbol' || /^(?:gene(?:[ _]?name)?|(?:gene[ _]?)?symbol)s?$/i.test(name),
+          },
+        ]
+      : [],
   );
   const findGenes = (cells: readonly Cell[], ofGeneRow = false): FoundToken[] =>
-    identifiers.flatMap(({ position, holdsGeneIds }) =>
+    identifiers.flatMap(({ position, holdsGeneIds, holdsSymbols }) =>
       lower(cells[position])
         .split(SEPARATOR)
-        .map((part) => part.trim().replace(ENSEMBL_VERSION, '$1'))
-        .filter((identifier) => holdsGeneIds || !/^\d+$/.test(identifier))
+        .flatMap((part) => {
+          const id = part.trim();
+          if (!id) return [];
+          if (/^\d+$/.test(id)) {
+            if (!holdsGeneIds) return [];
+            families?.add('gene_id');
+            return [id];
+          }
+          const family = identifierFamily(id);
+          if (family) families?.add(family);
+          else if (holdsSymbols && parseNumber(id) === undefined) families?.add('symbol');
+          const key = family && systematicKey(id);
+          return key && key !== id ? [id, key] : [id];
+        })
         .map((identifier) => (ofGeneRow ? geneRowToken(identifier) : identifier))
         .filter((token) => wanted.has(token))
         .map((token) => ({ position, token })),

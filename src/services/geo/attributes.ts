@@ -6,7 +6,13 @@
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { attributeColumns } from '@/services/canvas/sql-names.js';
 import { tally } from '@/services/files/tally.js';
-import { caselessText, looseFinder, looseText, normalized } from '@/services/ncbi/plain-text.js';
+import {
+  casedText,
+  caselessText,
+  looseFinder,
+  looseText,
+  normalized,
+} from '@/services/ncbi/plain-text.js';
 import type {
   AttributeKey,
   AttributeSummary,
@@ -285,10 +291,24 @@ export function selectSamples(
 ): Sample[] {
   const filters = (selection.where ?? []).map(({ attribute, values }) => {
     const { key } = findAttribute(attributes, attribute);
-    const wanted = new Set(values.flatMap((value) => [value, unescaped(value)]).map(looseText));
+    // Decide against the whole sheet. Filtering out gg by another key must never select Gg in its place.
+    const present = new Set<string>();
+    for (const sample of samples) {
+      const value = sample.attributes[key];
+      if (value !== undefined) present.add(casedText(value));
+    }
+    const forms = values.flatMap((value) => [value, unescaped(value)]).map(casedText);
+    const wanted = new Set(forms.map(looseText));
+    const exact = new Set(forms.filter((form) => present.has(form)));
+    const byCase = new Set(Array.from(exact, caselessText));
+    for (const form of forms) {
+      if (!exact.has(form)) byCase.delete(caselessText(form));
+    }
     return (sample: Sample) => {
       const value = sample.attributes[key];
-      return value !== undefined && wanted.has(looseText(value));
+      if (value === undefined || !wanted.has(looseText(value))) return false;
+      // An accent difference still matches. Only spellings otherwise identical compete on case.
+      return !byCase.has(caselessText(value)) || exact.has(casedText(value));
     };
   });
   if (selection.contains !== undefined) {

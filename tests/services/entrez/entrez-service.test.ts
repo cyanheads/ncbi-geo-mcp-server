@@ -5,6 +5,7 @@
 
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { describe, expect, it } from 'vitest';
+import type { Gap } from '@/services/ncbi/types.js';
 import { laterCall, outcome, testContext } from '../../helpers/context.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureJson } from '../../helpers/fixtures.js';
@@ -26,6 +27,64 @@ const failedSearch = () =>
   clock.settle(outcome(services.entrez.search('x', FIRST_20, testContext())));
 
 describe('search', () => {
+  it('leaves a busy search queue to the primary requests and reports unread mentions', async () => {
+    ncbi.eutils('esearch', { db: 'gds' }, found(['200144580']));
+    ncbi.eutils('esearch', { db: 'pmc' }, found([]));
+    ncbi.eutils('esummary', { db: 'pubmed' }, paperRecords({ '42960311': 'PMC13718877' }));
+    ncbi.eutils('efetch', { db: 'pmc' }, [() => new Response('<pmc-articleset/>')]);
+    const primary = () => services.entrez.search('gse[ETYP]', FIRST_20, testContext());
+    // Fifteen searches fill five one-second windows without a key.
+    const first = Array.from({ length: 15 }, primary);
+    const gaps: Gap[] = [];
+    const pmid = '42960311';
+    const pmcid = 'PMC13718877';
+    const [articles, paper, text, last] = await clock.settle(
+      Promise.all([
+        services.entrez.articlesNaming('GSE292137', gaps, testContext()),
+        services.entrez.namedStudies({ pmid }, gaps, testContext()),
+        services.entrez.namedStudies({ pmid, pmcid }, gaps, testContext()),
+        primary(),
+        ...first,
+      ]),
+    );
+    expect(last.uids).toEqual(['200144580']);
+    expect(articles).toBeUndefined();
+    expect(paper).toEqual({});
+    expect(text).toEqual({ pmcid });
+    expect(gaps.map(({ part }) => part).sort()).toEqual([
+      'PubMed Central ID',
+      'PubMed Central full text',
+      'PubMed Central mentions',
+    ]);
+    expect(ncbi.requests().map(({ params }) => params.db)).toEqual(Array(16).fill('gds'));
+  });
+
+  it('can finish an identified article while new mention lookups yield to searches', async () => {
+    ncbi.eutils('esearch', { db: 'gds' }, found(['200144580']));
+    ncbi.eutils('esearch', { db: 'pmc' }, found([]));
+    ncbi.eutils('efetch', { db: 'pmc' }, [
+      () =>
+        new Response(
+          '<pmc-articleset><article><front><article-meta><article-id pub-id-type="pmcid">PMC13718877</article-id><article-id pub-id-type="pmid">42960311</article-id></article-meta></front><body><p>GSE292137</p></body></article></pmc-articleset>',
+        ),
+    ]);
+    const first = Array.from({ length: 9 }, () =>
+      services.entrez.search('gse[ETYP]', FIRST_20, testContext()),
+    );
+    const paper = { pmid: '42960311', pmcid: 'PMC13718877' };
+    const gaps: Gap[] = [];
+    const [articles, text] = await clock.settle(
+      Promise.all([
+        services.entrez.articlesNaming('GSE292137', gaps, testContext()),
+        services.entrez.namedStudies(paper, gaps, testContext()),
+        ...first,
+      ]),
+    );
+    expect(articles).toBeUndefined();
+    expect(text.namedStudies).toEqual(['GSE292137']);
+    expect(gaps.map(({ part }) => part)).toEqual(['PubMed Central mentions']);
+  });
+
   it('posts one page of a search and reads what Entrez says of it', async () => {
     ncbi.eutils('esearch', {}, saved('esearch-gds-ranges'));
     const term = 'gse[ETYP] AND ("2020/01/01"[PDAT] : "2020/01/31"[PDAT])';
@@ -510,6 +569,14 @@ describe('studiesForPaper', () => {
   it('has none for a paper without links', async () => {
     ncbi.eutils('elink', {}, saved('elink-pubmed-gds-none'));
     expect(await studiesFor('99999999')).toEqual({ pmid: '99999999', accessions: [] });
+  });
+
+  it('does not treat a missing link set as a paper without studies', async () => {
+    ncbi.eutils('elink', {}, { linksets: [] });
+    const read = services.entrez.studiesForPaper('34022129', testContext());
+    expect(await clock.settle(outcome(read))).toMatchObject({
+      data: { reason: 'upstream_unavailable' },
+    });
   });
 
   it('leaves out linked platforms, samples, and DataSets', async () => {

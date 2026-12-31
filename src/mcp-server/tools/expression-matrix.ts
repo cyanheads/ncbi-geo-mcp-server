@@ -286,7 +286,7 @@ function describeRows(
       })),
       ungrouped: samples.map(({ gsm }) => gsm).filter((gsm) => !groupOf.has(gsm)),
     }),
-    features: page.map((row) => ({
+    features: page.map(({ allRegions: _, ...row }) => ({
       ...row,
       ...(shown && { values: valuesOf(row.featureId, shown) }),
       summary: describeValues(valuesOf(row.featureId, samples)),

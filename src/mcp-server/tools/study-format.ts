@@ -34,10 +34,24 @@ function facts(entries: readonly (readonly [label: string, value: string | undef
 
 export function renderStudy(output: StudyOutput): string {
   const { outcome, guidance, releaseDate, deletedOn, candidates } = output;
-  const { study, samples, data, truncated, gaps, dataNotice } = output;
+  const { study, namedInArticles, samples, data, truncated, gaps, dataNotice } = output;
   return blocks(
     dataNotice,
     study ? renderRecord(study) : '',
+    namedInArticles
+      ? blocks(
+          `PMC mentions: showing ${namedInArticles.articles.length} of ${namedInArticles.total}.`,
+          table(
+            ['PMCID', 'PMID', 'Title', 'Published'],
+            namedInArticles.articles.map(({ pmcid, pmid, title, date }) => [
+              pmcid,
+              pmid,
+              title,
+              date,
+            ]),
+          ),
+        )
+      : '',
     facts([
       ['Outcome', outcome],
       ['Release date', releaseDate],

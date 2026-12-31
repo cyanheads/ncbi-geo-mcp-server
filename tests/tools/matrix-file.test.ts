@@ -43,6 +43,7 @@ async function read(
 describe('a file that has outgrown the limit since its header was read', () => {
   it('is too large, which is not a gap', async () => {
     serveNoAnnotation(ncbi, 'GPL570');
+    ncbi.missing('platforms/GPLnnn/GPL570/soft/GPL570_family.soft.gz');
     ncbi.viewer({ acc: 'GPL570' }, '^PLATFORM = GPL570\n');
     ncbi.file(MATRIX_PATH, gz(matrixText(GSMS, ['p1', 1, 2])), {
       headers: { 'content-length': String(301 * 1024 * 1024) },

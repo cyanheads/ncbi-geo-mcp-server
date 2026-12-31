@@ -243,6 +243,17 @@ describe('locus tags', () => {
   };
 
   it.each([
+    ['Os01g0884300', 'OSNPB_010884300', 'LOC4325006'],
+    ['gene:Zm00001d033673', 'ZEAMMB73_Zm00001d033673', 'tb1'],
+    ['Glyma.12G040000', 'GLYMA_12G040000v4', 'NARK'],
+    ['GLYMA_12G040000', 'GLYMA_12G040000v4', 'NARK'],
+    ['Glyma.20G184500.Wm82.a4.v1', 'GLYMA_20G184500v4', 'XYZ'],
+    ['Sobic.001G000200.v3.2', 'SORBI_3001G000200', 'XYZ'],
+    ['Bradi3g49250.2', 'BRADI_3g49250v3', 'XYZ'],
+    ['Phvul.004G158200.v2.1', 'PHAVU_004G158200', 'XYZ'],
+    ['Potri.003G128600.v4.1', 'POPTR_003G128600v4', 'XYZ'],
+    ['Cre02.g085257_4532.v6.1', 'CHLRE_02g085257v5', 'XYZ'],
+    ['AT5G10140.1', 'AT5G10140', 'FLC'],
     ['YFL039C', 'YFL039C', 'ACT1'],
     ['At4g18960', 'AT4G18960', 'AG'],
     ['CG4027', 'Dmel_CG4027', 'Act5C'],
@@ -250,10 +261,28 @@ describe('locus tags', () => {
     ['T04C12.6', 'CELE_T04C12.6', 'act-1'],
     ['SPBC32H8.12c', 'SPOM_SPBC32H8.12C', 'act1'],
   ])('find the gene as tables write them: %s for %s', async (input, tag, symbol) => {
-    serve(input, report('5', symbol, tag));
+    serve(encodeURIComponent(input), report('5', symbol, tag));
     const { genes } = await resolve([input], 'Made up');
     expect(genes.map(told)).toEqual([`${input} is ${symbol} 5 by locus_tag`]);
     expect(genes[0]).toMatchObject({ gene: { locusTag: tag } });
+  });
+
+  it.each([
+    ['FBgn0004837', 'FLYBASE'],
+    ['WBGene00006789', 'WormBase'],
+  ])('checks the authority ID for %s against the gene record', async (identifier, authority) => {
+    ncbi.datasets(`gene/symbol/${identifier}/taxon/1`, {});
+    entrezFinds('1', '2');
+    ncbi.datasets('gene/id/1,2', {
+      reports: [
+        { gene: { gene_id: '1', tax_id: '1', nomenclature_authority: { identifier, authority } } },
+        report('2', 'other', 'YFL039C'),
+      ],
+    });
+    expect((await resolve([identifier], '1')).genes).toMatchObject([
+      { status: 'resolved', as: 'locus_tag', gene: { geneId: '1', authorityId: identifier } },
+    ]);
+    expect(ncbi.requests('eutils')[0]?.params.term).toContain(`"${identifier}"[All Fields]`);
   });
 
   it('come after a symbol and before an alias', async () => {
@@ -338,10 +367,15 @@ describe('Gene IDs', () => {
 describe('Ensembl IDs', () => {
   it('finds human ones in the gene table, whatever their version and case', async () => {
     humanTable();
-    const { genes } = await resolve(['ENSG00000141510.18', 'ensg00000141736']);
+    const { genes } = await resolve([
+      'ENSG00000141510.18',
+      'ensg00000141736',
+      'ENSG00000141510.18_1',
+    ]);
     expect(genes.map(told)).toEqual([
       'ENSG00000141510.18 is TP53 7157 by ensembl_id',
       'ensg00000141736 is ERBB2 2064 by ensembl_id',
+      'ENSG00000141510.18_1 is TP53 7157 by ensembl_id',
     ]);
     expect(ncbi.requests('datasets')).toEqual([]);
   });

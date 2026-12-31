@@ -4,13 +4,14 @@
  */
 
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getStudyTool } from '@/mcp-server/tools/definitions/get-study.tool.js';
 import { serveCounts } from '../../helpers/expression-data.js';
 import { useFakeClock } from '../../helpers/fake-clock.js';
 import { fixtureText, gz } from '../../helpers/fixtures.js';
 import {
   countPath,
+  found,
   serveStudy,
   summaries,
   summary,
@@ -24,6 +25,8 @@ import { callTool, expectFailure, type ToolCallOptions } from '../../helpers/too
 const clock = useFakeClock();
 const ncbi = useNcbi();
 useServices();
+
+beforeEach(() => ncbi.eutils('esearch', { db: 'pmc' }, found([])));
 
 type Input = Parameters<typeof callTool<typeof getStudyTool>>[1];
 const getStudy = (input: Input, options?: ToolCallOptions) =>
@@ -82,6 +85,110 @@ function serveAlzheimer(): void {
 }
 
 describe('a public study', () => {
+  it('reports a successful PMC search with no matches', async () => {
+    serveSmall();
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.namedInArticles).toEqual({ total: 0, articles: [] });
+    expect(text).toContain('PMC mentions: showing 0 of 0');
+    expect(ncbi.requests().filter(({ params }) => params.db === 'pmc')).toHaveLength(1);
+  });
+
+  it('keeps the record when the PMC search leaves a hit out', async () => {
+    serveSmall();
+    ncbi.eutils('esearch', { db: 'pmc' }, found([], { total: 1 }));
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.outcome).toBe('found');
+    expect(data).not.toHaveProperty('namedInArticles');
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central mentions' }]);
+    expect(text).toContain('PubMed Central mentions');
+  });
+
+  it('keeps IDs when PMC omits or mismatches the summaries', async () => {
+    serveSmall();
+    ncbi.eutils('esearch', { db: 'pmc' }, found(['1', '2', '3']));
+    ncbi.eutils(
+      'esummary',
+      { db: 'pmc' },
+      {
+        result: {
+          1: { uid: '1', title: 'First' },
+          2: { uid: '2', articleids: [{ idtype: 'pmcid', value: 'PMC8' }], title: 'Other' },
+        },
+      },
+    );
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.namedInArticles).toEqual({
+      total: 3,
+      articles: [{ pmcid: 'PMC1', title: 'First' }, { pmcid: 'PMC2' }, { pmcid: 'PMC3' }],
+    });
+    expect(data.gaps.map(({ part }) => part)).toEqual(['Summary of PMC2', 'Summary of PMC3']);
+    expect(text).not.toContain('PMC8');
+  });
+
+  it('keeps the search hits if summaries time out', async () => {
+    serveSmall();
+    ncbi.eutils('esearch', { db: 'pmc' }, found(['1']));
+    ncbi.eutils('esummary', { db: 'pmc' }, [stalled]);
+    const answer = callTool(getStudyTool, { study: 'GSE900' });
+    await clock.advance(46_000);
+    const { data, text } = await clock.settle(answer);
+    expect(data.namedInArticles).toEqual({ total: 1, articles: [{ pmcid: 'PMC1' }] });
+    expect(data.gaps).toMatchObject([{ part: 'PubMed Central article summaries' }]);
+    expect(text).toContain('PubMed Central article summaries');
+  });
+
+  it('leaves GEO citations alone and makes no PMC request when a PMID is listed', async () => {
+    serveAlzheimer();
+    const { data } = await getStudy({ study: 'GSE1297' });
+    expect(data.study?.pmids).toEqual(['14769913']);
+    expect(ncbi.requests('eutils').some(({ params }) => params.db === 'pmc')).toBe(false);
+  });
+
+  it('lists mentions separately from GEO citations and preserves publication date precision', async () => {
+    serveSmall();
+    ncbi.eutils(
+      'esearch',
+      { db: 'pmc', term: '"GSE900"', retmax: '5' },
+      found(['1', '2', '3', '4', '5', '6']),
+    );
+    ncbi.eutils(
+      'esummary',
+      { db: 'pmc', id: '1,2,3,4,5' },
+      {
+        result: {
+          1: {
+            uid: '1',
+            articleids: [
+              { idtype: 'pmcid', value: 'PMC1' },
+              { idtype: 'pmid', value: '99' },
+            ],
+            title: 'A | B',
+            pubdate: '2026 Nov 1',
+          },
+          2: { uid: '2', pubdate: '2007', sortdate: '2007/01/01 00:00' },
+          3: { uid: '3', pubdate: '2026 May' },
+          4: { uid: '4', pubdate: '2000 Winter' },
+          5: { uid: '5' },
+        },
+      },
+    );
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.study?.pmids).toEqual([]);
+    expect(data.namedInArticles).toEqual({
+      total: 6,
+      articles: [
+        { pmcid: 'PMC1', pmid: '99', title: 'A | B', date: '2026-11-01' },
+        { pmcid: 'PMC2', date: '2007' },
+        { pmcid: 'PMC3', date: '2026-05' },
+        { pmcid: 'PMC4', date: '2000 Winter' },
+        { pmcid: 'PMC5' },
+      ],
+    });
+    expect(text).toContain('PMC mentions: showing 5 of 6');
+    expect(text).toContain('| PMC1 | 99 | A \\| B | 2026-11-01 |');
+    expect(data.notice).toContain('authors, titles and dates');
+  });
+
   it('returns its record, what its samples vary by, and what can be read', async () => {
     serveAlzheimer();
     const { data } = await getStudy({ study: 'GSE1297' });
@@ -684,6 +791,19 @@ describe('what a study has to read', () => {
     expect(data.notice).toBe(
       `${NO_MATRIX} It has cell-by-gene matrices (MTX), which this server does not read: download them from the URLs that ncbigeo_list_files gives with level: sample.`,
     );
+  });
+
+  it('counts a readme as a file without recommending it as a table of values', async () => {
+    serveSmall({ withValues: false });
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_Readme.txt' }]);
+    const { data, text } = await getStudy({ study: 'GSE900' });
+    expect(data.data).toMatchObject({
+      submitterTables: [],
+      submitterTablesTotal: 0,
+      filesByType: [{ type: 'TXT', count: 1 }],
+    });
+    expect(data.notice).toBe(NO_MATRIX);
+    expect(text).toContain('**Submitter tables**: showing 0 of 0.');
   });
 
   it('says that there is no table either when a study has none', async () => {

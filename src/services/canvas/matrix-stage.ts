@@ -18,11 +18,17 @@ import type { TableSource } from './table-metadata.js';
 const GENE_SEPARATOR = ' /// ';
 
 const GENE_COLUMNS = ['feature_id', 'gene_id', 'symbol'];
+const SITE_COLUMNS = ['chromosome', 'position', 'genome_build', 'gene_regions', 'island'];
 
-/** The columns before those of the samples. A matrix has one for microRNAs when its rows are known to measure any. */
+/** Include the microRNA and site columns only when present in the annotation. */
 function featureColumns(annotation: ReadonlyMap<string, FeatureAnnotation>): string[] {
   const hasMicroRnas = annotation.values().some(({ microRNAs }) => microRNAs);
-  return hasMicroRnas ? [...GENE_COLUMNS, 'microrna'] : GENE_COLUMNS;
+  const hasSites = annotation.values().some(({ site }) => site);
+  return [
+    ...GENE_COLUMNS,
+    ...(hasMicroRnas ? ['microrna'] : []),
+    ...(hasSites ? SITE_COLUMNS : []),
+  ];
 }
 
 const VALUE_NAMES = {
@@ -79,7 +85,12 @@ async function* wideRows(
   {
     annotation,
     hasMicroRnas,
-  }: { annotation: ReadonlyMap<string, FeatureAnnotation>; hasMicroRnas: boolean },
+    hasSites,
+  }: {
+    annotation: ReadonlyMap<string, FeatureAnnotation>;
+    hasMicroRnas: boolean;
+    hasSites: boolean;
+  },
   ctx: Context,
 ): AsyncGenerator<Row> {
   let valueCount = 0;
@@ -94,6 +105,14 @@ async function* wideRows(
     row.gene_id = genes?.geneIds.join(GENE_SEPARATOR) || null;
     row.symbol = genes?.symbols.join(GENE_SEPARATOR) || null;
     if (hasMicroRnas) row.microrna = genes?.microRNAs?.join(GENE_SEPARATOR) || null;
+    if (hasSites) {
+      const site = genes?.site;
+      row.chromosome = site?.chromosome ?? null;
+      row.position = site?.position ?? null;
+      row.genome_build = site?.genomeBuild ?? null;
+      row.gene_regions = site?.geneRegions?.join(GENE_SEPARATOR) ?? null;
+      row.island = site?.island ?? null;
+    }
     for (const { gsm, position } of columns) row[gsm] = sqlValue(values[position], 'number');
     yield row;
   }
@@ -139,19 +158,30 @@ export function matrixStage(
   };
   const features = featureColumns(annotation);
   const hasMicroRnas = features.includes('microrna');
-  const severalGenes = `A feature with several genes${hasMicroRnas ? ' or microRNAs' : ''} has them joined with "${GENE_SEPARATOR}".`;
+  const hasSites = features.includes('chromosome');
+  const severalGenes = `A feature with several genes${hasMicroRnas ? ' or microRNAs' : ''} has them joined with "${GENE_SEPARATOR}".${hasSites ? ' The gene_regions column lists all regions of the probe with the same separator.' : ''}`;
 
   return {
     origin: `matrix ${ref.url}`,
-    selection: { samples: hasAllSamples ? undefined : gsms, features: featureIds },
+    selection: {
+      samples: hasAllSamples ? undefined : gsms,
+      features: featureIds,
+      systematicIds: featureIds?.systematicIds,
+    },
     parts: (named) => {
       const { wide, view } = matrixTables(ref, selectionHash(named));
       return [
         {
           name: wide,
           description: `One row per feature, one column per sample: ${VALUE_NAMES[ref.valueType]}. ${severalGenes}`,
-          schema: [...schemaOf('VARCHAR', features), ...schemaOf('DOUBLE', gsms)],
-          rows: wideRows(ref, columns, featureIds, { annotation, hasMicroRnas }, ctx),
+          schema: [
+            ...features.map((name) => ({
+              name,
+              type: name === 'position' ? ('DOUBLE' as const) : ('VARCHAR' as const),
+            })),
+            ...schemaOf('DOUBLE', gsms),
+          ],
+          rows: wideRows(ref, columns, featureIds, { annotation, hasMicroRnas, hasSites }, ctx),
           source,
         },
         {

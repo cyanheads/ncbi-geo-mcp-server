@@ -295,6 +295,14 @@ describe('findAlternative', () => {
     });
   });
 
+  it('does not suggest the readme or say that it cannot be read', async () => {
+    serve();
+    ncbi.directory(supplFolder('GSE900'), [{ name: 'GSE900_README.txt', size: '128' }]);
+    const result = await alternative();
+    expect(result.candidateFiles).toBeUndefined();
+    expect(result.guidance).toBe(ABOUT);
+  });
+
   it('names a table of values beside an MTX matrix of the whole study, and not its lists', async () => {
     serve();
     ncbi.directory(supplFolder('GSE900'), [

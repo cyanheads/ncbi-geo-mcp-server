@@ -166,7 +166,7 @@ const dataField = z
       .array(remoteFileField)
       .optional()
       .describe(
-        "The submitter's study-level tables, at most 25. Pass a name to ncbigeo_read_file. The lists of barcodes and genes that label an MTX matrix are not among them: ncbigeo_list_files has those. Absent when they could not be listed.",
+        "The submitter's study-level tables, at most 25. Pass a name to ncbigeo_read_file. For readmes and the barcode and gene lists that label an MTX matrix, use ncbigeo_list_files. Absent when files could not be listed.",
       ),
     submitterTablesTotal: z
       .number()
@@ -218,6 +218,27 @@ export const studyOutput = z.object({
     .optional()
     .describe('The studies a sample or DataSet belongs to, for several_studies.'),
   study: studyField.optional(),
+  namedInArticles: z
+    .object({
+      total: z.number().int().describe('PMC articles matching the quoted study accession.'),
+      articles: z
+        .array(
+          z
+            .object({
+              pmcid: z.string().describe('PubMed Central ID.'),
+              pmid: z.string().optional().describe('PubMed ID when indexed.'),
+              title: z.string().optional().describe('Article title.'),
+              date: z
+                .string()
+                .optional()
+                .describe('Publication date at the precision PMC gives, such as 2026-05 or 2007.'),
+            })
+            .describe('One article that mentions the accession.'),
+        )
+        .describe('The first five matches at most, in PMC search order.'),
+    })
+    .optional()
+    .describe('PMC mentions when GEO lists no PMID. An article may reuse the data.'),
   samples: samplesField.optional(),
   data: dataField.optional(),
   truncated: z

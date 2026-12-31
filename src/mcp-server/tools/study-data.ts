@@ -118,16 +118,18 @@ export function isReadableTable(file: RemoteFile): boolean {
   return file.origin === 'submitter' && tableProblem(file) === undefined;
 }
 
-/**
- * Those of `files` that can be tables of values: every readable one but the lists that label an MTX matrix. `study`
- * is every file of the study, since one list can label the matrices of all its samples.
- */
+/** Readmes can be opened directly but are not suggestions for a table of measurements. */
+export function isReadme({ name }: RemoteFile): boolean {
+  return /(?:^|[^\p{L}\p{N}])read[\s._-]?me(?:$|[^\p{L}\p{N}])/iu.test(name);
+}
+
+/** Exclude documentation and MTX labels, including lists shared across a study's samples. */
 export function valueTables(
   files: readonly RemoteFile[],
   study: readonly RemoteFile[],
 ): RemoteFile[] {
   const isLabel = mtxLabels(study);
-  return files.filter((file) => isReadableTable(file) && !isLabel(file));
+  return files.filter((file) => isReadableTable(file) && !isReadme(file) && !isLabel(file));
 }
 
 /** Formats made for cell-by-gene matrices. RDS and HDF5 are left out, since they hold anything. */

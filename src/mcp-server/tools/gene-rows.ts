@@ -5,16 +5,20 @@
 
 import type { Context } from '@cyanheads/mcp-ts-core';
 import type { ResolvedGene } from '@/services/genes/gene-service.js';
-import { canNameGene, isMicroRna } from '@/services/genes/microrna-names.js';
+import { canNameGene, isMicroRna, readMicroRnaQuery } from '@/services/genes/microrna-names.js';
 import type { MicroRnaRows } from '@/services/genes/microrna-rows.js';
 import { type GeneRow, rowIdsNamingGene } from '@/services/genes/platform-annotation-service.js';
+import { mappedCopyGene, systematicKey } from '@/services/genes/systematic-ids.js';
 import { optionalPart } from '@/services/ncbi/call-budget.js';
+import { plainText } from '@/services/ncbi/plain-text.js';
 import type {
   FeatureAnnotation,
   Gap,
   GeneRef,
   GeneResolution,
   MatrixRef,
+  MatrixRowIds,
+  ProbeSite,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
 import {
@@ -47,11 +51,14 @@ export interface NamedGene {
 }
 
 export interface FoundRow {
+  /** All regions for SQL when the answer only shows those of the requested genes. */
+  allRegions?: string[];
   featureId: string;
   genes: NamedGene[];
   matched: { input: string; as: InputKind; via: RowLink }[];
   /** Absent when the tables read name none for the row. */
   microRNAs?: string[];
+  site?: ProbeSite;
 }
 
 export type UnresolvedReason =
@@ -126,6 +133,7 @@ export async function lookUpGenes(
 interface Candidate {
   as: InputKind;
   featureId: string;
+  systematic?: string;
   via: RowLink;
 }
 
@@ -149,7 +157,7 @@ export interface RowPlan {
   /** The genes and microRNAs of every row, for loading a whole matrix. */
   annotation: ReadonlyMap<string, FeatureAnnotation>;
   /** Row IDs to read. The matrix may lack some. */
-  rowIds: ReadonlySet<string>;
+  rowIds: MatrixRowIds;
   /** The rows the matrix has, in the order of the inputs and then of the file, and the inputs of `genes` without one. */
   settle(rows: ReadonlyMap<string, unknown>): {
     found: FoundRow[];
@@ -198,7 +206,24 @@ export async function planRows(
     const ofGene = rows.map((row) => ({ ...row, as: kindOf(genes, row, tables) }));
     const microRna = tables.microRnas.get(input) ?? { featureIds: [], nearNames: [] };
     const answers = resolutions[place] ?? [];
-    if (isMicroRna(input)) {
+    const id = plainText(input);
+    // Only a literal row can establish which copy it measures, even on an annotated array.
+    const mapped = ref.source !== 'ncbi_counts' && mappedCopyGene(id)?.toLowerCase();
+    if (mapped) {
+      const kind = genes.length > 0 ? 'ensembl_id' : 'feature_id';
+      return {
+        input,
+        resolved: genes,
+        counted: genes,
+        candidates: [{ featureId: id, as: kind, via: kind, systematic: mapped }],
+        isNameProblem: false,
+        problem: {
+          reason: lookupFailed || tables.isIncomplete ? 'not_checked' : 'platform_not_annotated',
+        },
+      };
+    }
+    const mature = readMicroRnaQuery(input)?.name?.form === 'mature';
+    if (isMicroRna(input) || (mature && microRna.featureIds.length)) {
       return planMicroRna(ref, input, { answers, ofGene, lookupFailed }, microRna, tables);
     }
 
@@ -206,12 +231,15 @@ export async function planRows(
       ...rowsByName(ref, input, genes, answers),
       ...microRna.featureIds.map(asMicroRna),
     ];
-    const hasRows = rows.length + microRna.featureIds.length > 0;
+    const geneRows = mature
+      ? ofGene.filter(({ featureId }) => !tables.of(featureId)?.microRNAs)
+      : ofGene;
+    const hasRows = geneRows.length + microRna.featureIds.length > 0;
     return {
       input,
       resolved: genes,
       counted: genes,
-      candidates: ofGene.length > 0 ? ofGene : distinctRows(byName),
+      candidates: geneRows.length > 0 ? geneRows : distinctRows(byName),
       isNameProblem: genes.length === 0 && !hasRows,
       ...(microRna.matureNames && { matureNames: microRna.matureNames }),
       problem: {
@@ -221,19 +249,32 @@ export async function planRows(
     };
   });
   const about = ref.platform && { platform: ref.platform };
+  const candidates = plans.flatMap((plan) => plan.candidates);
+  const systematicIds = new Set(candidates.flatMap(({ systematic }) => systematic ?? []));
+  const rowIds = new Set([
+    ...candidates.map(({ featureId }) => featureId),
+    ...query.features.flatMap((featureId) => [featureId, featureId.trim()]),
+  ]);
 
   return {
     annotation: tables.annotation,
     sources: tables.sources,
-    rowIds: new Set([
-      ...plans.flatMap(({ candidates }) => candidates.map(({ featureId }) => featureId)),
-      ...query.features.flatMap((featureId) => [featureId, featureId.trim()]),
-    ]),
+    rowIds: systematicIds.size ? Object.assign(rowIds, { systematicIds }) : rowIds,
     unresolvedNames: plans
       .filter(({ isNameProblem }) => isNameProblem)
       .map(({ input, problem }) => ({ input, ...about, ...problem })),
     settle(rows) {
       const places = new Map([...rows.keys()].map((featureId, place) => [featureId, place]));
+      const versions = new Map<string, string[]>();
+      if (systematicIds.size) {
+        for (const featureId of rows.keys()) {
+          const key = systematicKey(featureId);
+          if (!key || !systematicIds.has(key)) continue;
+          const ids = versions.get(key) ?? [];
+          ids.push(featureId);
+          versions.set(key, ids);
+        }
+      }
       const placeOf = ({ featureId }: Candidate) => places.get(featureId) ?? 0;
       const found = new Map<string, { matched: FoundRow['matched']; genes: ResolvedGene[] }>();
       const repeated = new Map<string, number>();
@@ -249,7 +290,18 @@ export async function planRows(
 
       for (const plan of plans) {
         const { input, candidates, resolved: genes, counted, matureNames, problem } = plan;
-        const present = candidates.filter(({ featureId }) => rows.has(featureId));
+        const present = distinctRows(
+          candidates.flatMap((candidate) => {
+            if (candidate.systematic) {
+              const ids = versions.get(candidate.systematic) ?? [];
+              const copy = mappedCopyGene(candidate.featureId) && candidate.featureId.toLowerCase();
+              return ids
+                .filter((id) => !copy || id.toLowerCase() === copy)
+                .map((featureId) => ({ ...candidate, featureId }));
+            }
+            return rows.has(candidate.featureId) ? [candidate] : [];
+          }),
+        );
         for (const row of present.toSorted((a, b) => placeOf(a) - placeOf(b))) {
           add(input, row, genes);
         }
@@ -274,6 +326,7 @@ export async function planRows(
             featureId,
             matched,
             genes: genesOf(featureId, row, genes),
+            ...siteOf(row, matched, genes),
             ...(row?.microRNAs && { microRNAs: row.microRNAs }),
           };
         }),
@@ -324,7 +377,7 @@ function planMicroRna(
     if (isGeneTable && answers.some(({ status }) => status === 'ambiguous')) return 'ambiguous';
     if (tables.isIncomplete || (isGeneTable && canBeGene && lookupFailed)) return 'not_checked';
     // Its gene is known, and a table that names genes has no row for it.
-    if (canBeGene && genes.length > 0 && tables.namesGenes) return 'not_measured';
+    if (canBeGene && genes.length > 0 && tables.namesGenes(genes)) return 'not_measured';
     // NCBI counts reads for genes. Those of microRNAs are the stem-loops, and no strand is among them.
     return isInCounts || !isGeneTable ? 'not_measured' : 'platform_not_annotated';
   };
@@ -437,7 +490,7 @@ function rowsByName(
     const rows = genes.flatMap(({ gene, as }) =>
       rowIdsNamingGene(gene).map((featureId): [string, Candidate] => [
         featureId,
-        { featureId, as, via: nameKind(gene, featureId) },
+        { featureId, as, via: nameKind(gene, featureId), ...systematicLink(gene, featureId) },
       ]),
     );
     return [...new Map(rows).values()];
@@ -445,6 +498,12 @@ function rowsByName(
   const isAmbiguous = resolutions.some(({ status }) => status === 'ambiguous');
   if (isAmbiguous || /^\d+$/.test(input)) return [];
   return [{ featureId: input, as: 'feature_id', via: 'feature_id' }];
+}
+
+/** Only identifiers supplied as such by the gene record may differ in version. */
+function systematicLink(gene: GeneRef, featureId: string) {
+  const systematic = featureId !== gene.symbol && systematicKey(featureId);
+  return systematic ? { systematic } : {};
 }
 
 /** Which of its names a gene has a row by. */
@@ -462,7 +521,7 @@ function problemOf(
 ): InputPlan['problem'] {
   if (genes.length > 0) {
     if (lookupFailed || isIncomplete) return { reason: 'not_checked' };
-    return { reason: namesGenes ? 'not_measured' : 'platform_not_annotated' };
+    return { reason: hasRows || namesGenes(genes) ? 'not_measured' : 'platform_not_annotated' };
   }
   const candidates = resolutions.flatMap((found) =>
     found.status === 'ambiguous' ? found.candidates : [],
@@ -501,16 +560,43 @@ function genesOf(
   ];
 }
 
-/** The genes and microRNAs of found rows, for loading those rows alone. */
+/** Filter paired regions by the names that led to this probe, retaining the full set for SQL. */
+function siteOf(
+  row: FeatureAnnotation | undefined,
+  matched: FoundRow['matched'],
+  genes: ResolvedGene[],
+): Pick<FoundRow, 'site' | 'allRegions'> {
+  const { site, transcripts } = row ?? {};
+  if (!site) return {};
+  if (!transcripts || !site.geneRegions || matched.some(({ via }) => via === 'feature_id'))
+    return { site };
+  const names = new Set<string>();
+  const named = new Set(transcripts.names.map((name) => name.toLowerCase()));
+  for (const { gene } of genes) {
+    const symbol = gene.symbol?.toLowerCase();
+    if (symbol && named.has(symbol)) names.add(symbol);
+    else for (const alias of gene.synonyms) names.add(alias.toLowerCase());
+  }
+  const known = new Set(genes.map(({ input }) => input));
+  for (const { input } of matched) if (!known.has(input)) names.add(input.trim().toLowerCase());
+  const regions = transcripts.regions.filter((_, i) =>
+    names.has(transcripts.names[i]?.toLowerCase() ?? ''),
+  );
+  if (regions.length === 0) return { site };
+  return { site: { ...site, geneRegions: [...new Set(regions)] }, allRegions: site.geneRegions };
+}
+
+/** The genes, sites and microRNAs of found rows, for loading those rows alone. */
 export function annotationOf(found: readonly FoundRow[]): Map<string, FeatureAnnotation> {
   return new Map(
-    found.map(({ featureId, genes, microRNAs }) => [
+    found.map(({ featureId, genes, microRNAs, site, allRegions }) => [
       featureId,
       {
         featureId,
         geneIds: genes.flatMap(({ geneId }) => geneId ?? []),
         symbols: genes.flatMap(({ symbol }) => symbol ?? []),
         ensemblIds: [],
+        ...(site && { site: allRegions ? { ...site, geneRegions: allRegions } : site }),
         ...(microRNAs && { microRNAs }),
       },
     ]),

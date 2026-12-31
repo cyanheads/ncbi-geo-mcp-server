@@ -25,7 +25,7 @@ import {
   STATIC_URL,
   VIEWER_HOST,
 } from './hosts.js';
-import { CALL_BUDGET_MS, MAX_QUEUE_WAIT_MS } from './limits.js';
+import { ARTICLE_QUEUE_WAIT_MS, CALL_BUDGET_MS, MAX_QUEUE_WAIT_MS } from './limits.js';
 import { retryWithinBudget } from './retry-read.js';
 import {
   incompleteAnswer,
@@ -86,12 +86,13 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
     request: RequestSpec,
     read: (exchange: Promise<Response>) => Promise<T>,
     ctx: Context,
+    maxWaitMs = MAX_QUEUE_WAIT_MS,
   ): Promise<T> {
     const signal = callSignal(ctx);
     // A followed redirect would carry the key with it.
     const spec: RequestSpec = { ...request, redirect: 'manual' };
     const attempt = () =>
-      host.pacer.run(() => read(send(spec, ctx, signal)), { signal, maxWaitMs: MAX_QUEUE_WAIT_MS });
+      host.pacer.run(() => read(send(spec, ctx, signal)), { signal, maxWaitMs });
     try {
       return await retryWithinBudget(host.hostname, ctx, defaultIsTransient, attempt);
     } catch (error) {
@@ -111,10 +112,11 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
     request: RequestSpec,
     schema: z.ZodType<T>,
     ctx: Context,
+    maxWaitMs?: number,
   ): Promise<T> {
     const read = async (exchange: Promise<Response>) =>
       parseJson(host, await (await exchange).text());
-    const parsed = schema.safeParse(await whole(host, request, read, ctx));
+    const parsed = schema.safeParse(await whole(host, request, read, ctx, maxWaitMs));
     if (!parsed.success) throw unrecognizedAnswer(host, parsed.error);
     return parsed.data;
   }
@@ -167,8 +169,20 @@ export function createNcbiHttp({ config }: { config: ServerConfig }): NcbiHttpCl
   }
 
   return {
-    eutils(util, params, schema, ctx) {
-      return json(eutilsHost, eutilsRequest(util, { ...params, retmode: 'json' }), schema, ctx);
+    eutils(util, params, schema, ctx, maxWaitMs) {
+      return json(
+        eutilsHost,
+        eutilsRequest(util, { ...params, retmode: 'json' }),
+        schema,
+        ctx,
+        maxWaitMs,
+      );
+    },
+
+    pmcArticle(pmcid, ctx) {
+      const params = { db: 'pmc', id: pmcid.slice(3), retmode: 'xml' };
+      const read = async (exchange: Promise<Response>) => (await exchange).text();
+      return whole(eutilsHost, eutilsRequest('efetch', params), read, ctx, ARTICLE_QUEUE_WAIT_MS);
     },
 
     runTable(experiments, ctx) {

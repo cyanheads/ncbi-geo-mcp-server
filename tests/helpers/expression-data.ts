@@ -168,6 +168,7 @@ export function serveSubmitterTable(
     ...rows.map((row) => row.join('\t')),
     '!platform_table_end',
   );
+  ncbi.missing(`platforms/GPL${gpl.slice(3, -3)}nnn/${gpl}/soft/${gpl}_family.soft.gz`);
   ncbi.viewer({ acc: gpl, targ: 'self', view: 'data' }, crlf(text));
 }
 

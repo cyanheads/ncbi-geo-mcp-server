@@ -22,6 +22,7 @@ import { totalFileTypes } from './shared-output.js';
 import {
   cellMatrixAdvice,
   countedSamples,
+  isReadme,
   libraryGroups,
   type StandardMatrix,
   samplesIn,
@@ -36,7 +37,7 @@ import type { StudyOutput } from './study-output.js';
 const TABLES_LISTED = 25;
 
 type FoundParts = Required<Pick<StudyOutput, 'study' | 'data'>> &
-  Pick<StudyOutput, 'samples' | 'truncated'>;
+  Pick<StudyOutput, 'samples' | 'truncated' | 'namedInArticles'>;
 
 /** What was read. A part is `undefined` when a gap says why it is missing. */
 interface Readings {
@@ -58,7 +59,17 @@ export async function describeStudy(
   notices: Notices,
   ctx: Context,
 ): Promise<FoundParts> {
-  const readings = await readParts(record, gaps, ctx);
+  const [readings, namedInArticles] = await Promise.all([
+    readParts(record, gaps, ctx),
+    record.pmids.length === 0
+      ? getServices().entrez.articlesNaming(record.accession, gaps, ctx)
+      : undefined,
+  ]);
+  if (namedInArticles?.total) {
+    notices.add(
+      'These articles mention the study and may reuse its data. Compare authors, titles and dates before attributing the deposit.',
+    );
+  }
   const { archive = [], countFiles, files = [], headers, sheet, summaries } = readings;
 
   const matrices = standardMatrices(record, countFiles, headers, sheet, {
@@ -85,6 +96,7 @@ export async function describeStudy(
 
   return {
     study: studyFields(record, summaries),
+    ...(namedInArticles && { namedInArticles }),
     ...(samples && { samples }),
     data: {
       // What could not be listed is left out: an empty list or a zero would say that there is nothing.
@@ -231,9 +243,13 @@ function addNotices(
       `${none} The study's tables are per sample: list them with ncbigeo_list_files, level: sample, and read them with ncbigeo_read_file.`,
     );
   } else if (files && archive) {
-    const advice =
-      cellMatrixAdvice([...files, ...sampleFiles]) ??
-      'The study has no table to read either. ncbigeo_list_files lists every file.';
-    notices.add(`${none} ${advice}`);
+    const all = [...files, ...sampleFiles];
+    const advice = cellMatrixAdvice(all);
+    if (advice) notices.add(`${none} ${advice}`);
+    else if (all.some(isReadme)) notices.add(none);
+    else
+      notices.add(
+        `${none} The study has no table to read either. ncbigeo_list_files lists every file.`,
+      );
   }
 }

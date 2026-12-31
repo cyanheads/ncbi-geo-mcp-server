@@ -38,12 +38,13 @@ export function contentLength(response: Response): number | undefined {
  * A file's bytes, gunzipped when its first two bytes say so, whatever its name. Leaving the loop early ends the
  * download. Fails with `read_limit_exceeded` before the body when `Content-Length` is over the limit, and while
  * reading otherwise; with `upstream_unavailable` when the gzip data ends early or is damaged; and with
- * `call_timed_out` when the budget ends. Takes `new Response(bytes)` for bytes already in memory.
+ * `call_timed_out` when the budget ends. A prefix read ignores the full file's size but counts both streams.
  */
 export async function* decodedChunks(
   response: Response,
   limits: ByteLimits,
   ctx: Context,
+  extent: 'whole' | 'prefix' = 'whole',
 ): AsyncGenerator<Uint8Array> {
   if (!response.body) return;
   const reader = response.body.getReader();
@@ -62,7 +63,7 @@ export async function* decodedChunks(
 
   try {
     const size = contentLength(response);
-    if (size !== undefined && size > limits.storedBytes) {
+    if (extent === 'whole' && size !== undefined && size > limits.storedBytes) {
       throw readLimitExceeded(limits.storedBytes, size);
     }
     const { head, rest } = await splitHead(stored(), 2);

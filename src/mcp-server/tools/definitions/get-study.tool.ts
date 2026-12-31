@@ -23,7 +23,7 @@ const valueLimit = countLimit({
 
 export const getStudyTool = tool('ncbigeo_get_study', {
   description:
-    'Get one GEO study: its record, what its samples vary by, and which data can be read. Takes a GSE accession; a GSM or GDS resolves to its study. Reports when a record is private (with its release date), deleted (with the date), or does not exist.',
+    'Get one GEO study: its record, what its samples vary by, and which data can be read. Takes a GSE accession; a GSM or GDS resolves to its study. When GEO lists no PMID, namedInArticles shows PubMed Central mentions. Reports when a record is private (with its release date), deleted (with the date), or does not exist.',
   annotations: { readOnlyHint: true, idempotentHint: true, openWorldHint: true },
 
   errors: [

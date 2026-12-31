@@ -10,11 +10,14 @@ import {
   canNameGene,
   isMicroRna,
   type MicroRnaQuery,
+  qualifiedMatureName,
   readMicroRnaQuery,
 } from '@/services/genes/microrna-names.js';
 import { findMicroRna, type MicroRnaRows, tellsMicroRnas } from '@/services/genes/microrna-rows.js';
 import { findGeneRows, type GeneRow } from '@/services/genes/platform-annotation-service.js';
-import { optionalPart } from '@/services/ncbi/call-budget.js';
+import { canIdentify } from '@/services/genes/systematic-ids.js';
+import { optionalPart, remainingMs } from '@/services/ncbi/call-budget.js';
+import { MATRIX_RESERVE_MS, OPTIONAL_PART_MARGIN_MS } from '@/services/ncbi/limits.js';
 import type {
   FeatureAnnotation,
   Gap,
@@ -37,8 +40,8 @@ export interface GeneTables {
   isIncomplete: boolean;
   /** What the tables have for each input that can name a microRNA. An input with rows of its gene can be left out. */
   microRnas: ReadonlyMap<string, MicroRnaRows>;
-  /** Whether any table has a column of genes. */
-  namesGenes: boolean;
+  /** Whether a table holds a kind of identifier known for these genes. */
+  namesGenes(genes: readonly ResolvedGene[]): boolean;
   /** The annotation the row was matched by. */
   of(featureId: string): FeatureAnnotation | undefined;
   rows: ReadonlyMap<string, GeneRow[]>;
@@ -71,6 +74,7 @@ export async function readPlatformTables(
   const { platforms } = getServices();
   const missed: Gap[] = [];
   const rows = new Map<string, GeneRow[]>();
+  const families = new Set<string>();
   const microRnas = new Map<string, MicroRnaRows>();
   const queries = new Map<string, MicroRnaQuery>(
     inputs.flatMap((input) => {
@@ -85,13 +89,28 @@ export async function readPlatformTables(
       table,
       genes.filter(({ input }) => isOpen(input)),
       unknown.filter(isOpen),
+      families,
     );
     for (const [input, ofGene] of found) rows.set(input, ofGene);
     const named: string[] = [];
     for (const [input, query] of queries) {
       const before = microRnas.get(input);
-      if (before?.featureIds.length || !(isMicroRna(input) || isOpen(input))) continue;
-      const found = findMicroRna(table, query);
+      if (
+        before?.featureIds.length ||
+        !(isMicroRna(input) || isOpen(input) || query.name?.form === 'mature')
+      )
+        continue;
+      let found = findMicroRna(table, query);
+      if (!found.featureIds.length && query.name?.form === 'mature' && !query.name.species) {
+        const qualified = qualifiedMatureName(
+          query.name,
+          genes.flatMap((resolved) => (resolved.input === input ? resolved.gene.synonyms : [])),
+        );
+        if (qualified) {
+          const named = findMicroRna(table, { name: qualified });
+          if (named.featureIds.length) found = named;
+        }
+      }
       const { featureIds } = found;
       const near = new Set([...(before?.nearNames ?? []), ...found.nearNames]);
       microRnas.set(input, { ...found, nearNames: featureIds.length > 0 ? [] : [...near] });
@@ -100,8 +119,18 @@ export async function readPlatformTables(
     return [...named, ...[...found.values()].flat().map(({ featureId }) => featureId)];
   };
 
-  const ncbi = await optionalPart(`NCBI's gene table of ${gpl}`, missed, ctx, (part) =>
-    platforms.ncbi(gpl, part),
+  // EPIC annotation alone can consume the call. Smaller platforms may still need a lookup late in it.
+  const epic = gpl === 'GPL21145' || gpl === 'GPL23976' || gpl === 'GPL33022';
+  const deadline = () =>
+    epic
+      ? { maxMs: Math.max(0, remainingMs(ctx) - OPTIONAL_PART_MARGIN_MS - MATRIX_RESERVE_MS) }
+      : undefined;
+  const ncbi = await optionalPart(
+    `NCBI's gene table of ${gpl}`,
+    missed,
+    ctx,
+    (part) => platforms.ncbi(gpl, part),
+    deadline(),
   );
   if (ncbi) findIn(ncbi);
   const isMissing =
@@ -115,8 +144,12 @@ export async function readPlatformTables(
     );
   const submitter =
     isMissing || (!ncbi && (isForNames || unknown.length > 0))
-      ? await optionalPart(`the submitter's gene table of ${gpl}`, missed, ctx, (part) =>
-          platforms.submitter(gpl, part),
+      ? await optionalPart(
+          `the submitter's gene table of ${gpl}`,
+          missed,
+          ctx,
+          (part) => platforms.submitter(gpl, part),
+          deadline(),
         )
       : undefined;
   const bySubmitter = new Set(submitter && findIn(submitter));
@@ -128,7 +161,7 @@ export async function readPlatformTables(
     microRnas,
     annotation: (ncbi ?? submitter)?.byFeature ?? new Map(),
     isIncomplete: missed.length > 0,
-    namesGenes: read.some(({ geneColumns }) => geneColumns.length > 0),
+    namesGenes: (wanted) => wanted.some(({ gene }) => canIdentify(gene, families)),
     sources: read.map(sourceOf),
     tellsMicroRna(input) {
       const query = queries.get(input);
@@ -155,6 +188,8 @@ function joined(a: FeatureAnnotation, b: FeatureAnnotation): FeatureAnnotation {
     symbols: union(a.symbols, b.symbols),
     locusTags: union(a.locusTags ?? [], b.locusTags ?? []),
     ensemblIds: union(a.ensemblIds, b.ensemblIds),
+    ...((a.site || b.site) && { site: a.site ?? b.site }),
+    ...((a.transcripts || b.transcripts) && { transcripts: a.transcripts ?? b.transcripts }),
     ...((a.microRNAs || b.microRNAs) && {
       microRNAs: union(a.microRNAs ?? [], b.microRNAs ?? []),
     }),
@@ -181,7 +216,7 @@ export async function readHumanTable(
     rows: new Map(genes.map((gene) => [gene.input, countRows(gene, table)])),
     microRnas: new Map(),
     isIncomplete: !table,
-    namesGenes: true,
+    namesGenes: () => true,
     tellsMicroRna: () => false,
     sources: table
       ? [{ source: 'human_gene_table', date: table.date, url: HUMAN_GENE_TABLE_URL }]

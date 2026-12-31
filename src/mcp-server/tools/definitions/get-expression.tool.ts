@@ -216,17 +216,17 @@ export const getExpressionTool = tool('ncbigeo_get_expression', {
     study: z.string().describe('Study accession (GSE), from ncbigeo_search_studies.'),
     genes: z
       .array(z.string())
-      .max(100)
+      .max(500)
       .optional()
       .describe(
-        'Gene symbols, aliases, locus tags such as YFL039C, NCBI Gene IDs, or Ensembl gene IDs. A number is always a Gene ID. On microRNA arrays also mature microRNAs, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene; microRNAs on each row says what the row measures.',
+        'Up to 500 symbols, aliases, locus tags, NCBI Gene IDs, Ensembl gene IDs or systematic IDs such as Os01g0884300, FBgn0004837 and WBGene00006789. On arrays an Ensembl remapping or _PAR_Y suffix selects only that copy. A number is always a Gene ID. On microRNA arrays also mature microRNAs, by whole miRBase name or accession: hsa-miR-21-5p, MIMAT0000076. A name without a strand, hsa-miR-21, finds the rows of its gene where no row has that name. hsa-mir-21, with a lower-case r, is the stem-loop and is looked up as its gene; microRNAs on each row says what the row measures.',
       ),
     features: z
       .array(z.string())
-      .max(200)
+      .max(500)
       .optional()
       .describe(
-        'Row IDs exactly as the matrix writes them, such as the probe ID 201746_at. A featureId from an earlier call works. When no row has the ID, featureIdExamples shows how the matrix writes them.',
+        'Up to 500 row IDs exactly as the matrix writes them, such as the probe ID 201746_at. A featureId from an earlier call works. When no row has the ID, featureIdExamples shows how the matrix writes them.',
       ),
     values: z
       .union([z.literal(''), z.enum(VALUE_TYPES).describe('A kind of value.')])

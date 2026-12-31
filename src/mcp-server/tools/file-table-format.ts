@@ -124,26 +124,36 @@ function renderDetails({
 function renderGenes(matches: readonly GeneMatch[]): string {
   if (matches.length === 0) return '';
   const hasNearNames = matches.some(({ nearNames }) => nearNames);
+  const hasGenes = matches.some(({ genes }) => genes);
   const header = ['Input', 'Status', 'Rows', 'Column', 'Identifiers found', 'Candidates'];
   return blocks(
     '**Genes asked for**',
     table(
-      [...header, ...(hasNearNames ? ['Near names'] : [])],
-      matches.map(({ input, status, rows, column, identifiers, candidates = [], nearNames }) => [
-        codeCell(input),
-        status,
-        rows,
-        column === undefined ? undefined : codeCell(column),
-        identifiers?.join(', '),
-        candidates
-          .map(({ geneId, symbol, description, taxId }) =>
-            [`${symbol ?? 'no symbol'} (${geneId})`, `taxonomy ID ${taxId}`, description]
-              .filter(Boolean)
-              .join(', '),
-          )
-          .join('; '),
-        ...(hasNearNames ? [nearNames?.join(', ')] : []),
-      ]),
+      [...header, ...(hasNearNames ? ['Near names'] : []), ...(hasGenes ? ['Resolved genes'] : [])],
+      matches.map(
+        ({ input, status, rows, column, identifiers, candidates = [], nearNames, genes }) => [
+          codeCell(input),
+          status,
+          rows,
+          column === undefined ? undefined : codeCell(column),
+          identifiers?.join(', '),
+          candidates
+            .map(({ geneId, symbol, description, taxId }) =>
+              [`${symbol ?? 'no symbol'} (${geneId})`, `taxonomy ID ${taxId}`, description]
+                .filter(Boolean)
+                .join(', '),
+            )
+            .join('; '),
+          ...(hasNearNames ? [nearNames?.join(', ')] : []),
+          ...(hasGenes
+            ? [
+                genes
+                  ?.map(({ geneId, symbol }) => (symbol ? `${symbol} (${geneId})` : geneId))
+                  .join(', '),
+              ]
+            : []),
+        ],
+      ),
     ),
   );
 }

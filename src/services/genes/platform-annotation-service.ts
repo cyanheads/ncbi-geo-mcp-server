@@ -4,7 +4,9 @@
  */
 
 import type { Context } from '@cyanheads/mcp-ts-core';
+import { CsvError, parse } from 'csv-parse/sync';
 import { accessionUrl, staticDirectory } from '@/services/ncbi/accession.js';
+import { checkBudget, reasonOf } from '@/services/ncbi/call-budget.js';
 import { isoDate } from '@/services/ncbi/dates.js';
 import { ExpiringCache } from '@/services/ncbi/expiring-cache.js';
 import { type NcbiHost, STATIC_HOST, STATIC_URL, VIEWER_HOST } from '@/services/ncbi/hosts.js';
@@ -17,12 +19,16 @@ import { incompleteAnswer, unrecognizedAnswer } from '@/services/ncbi/upstream-e
 import { getServices, type PlatformAnnotationService } from '@/services/services.js';
 import { locusTagsOf, type ResolvedGene, readQuery } from './gene-service.js';
 import { MicroRnaColumns, type RowMicroRnas } from './microrna-rows.js';
+import { type Probe, probeReader } from './probe-sites.js';
+import { ensemblGene, identifierFamily, systematicKey } from './systematic-ids.js';
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const EPIC = `${STATIC_URL}platforms/GPL21nnn/GPL21145/suppl/GPL21145_MethylationEPIC_15073387_v-1-0.csv.gz`;
+type Format = 'soft' | 'family' | 'manifest';
 
 /**
  * Builds the annotation service and its cache. Every call for a platform shares one annotation: read it, never
- * change it. `byFeature` holds the rows that name a gene or a microRNA; a row it lacks names neither.
+ * change it. `byFeature` holds rows with genes, microRNAs or probe sites.
  */
 export function createPlatformAnnotationService(): PlatformAnnotationService {
   const annotations = new ExpiringCache<PlatformAnnotation>({
@@ -37,15 +43,17 @@ export function createPlatformAnnotationService(): PlatformAnnotationService {
     host: NcbiHost,
     open: () => Promise<Response | undefined>,
     ctx: Context,
+    format: Format = 'soft',
   ): Promise<PlatformAnnotation | undefined> {
     const known = annotations.get(source.url);
-    if (known) return known;
+    if (known) return known.gpl === source.gpl ? known : { ...known, gpl: source.gpl };
     using _slot = await largeReadSlot(ctx);
     const read = await retryRead(`read ${source.url}`, ctx, async () => {
       const response = await open();
       if (!response) return;
-      const lines = textLines(decodedChunks(response, PLATFORM_TABLE_LIMITS, ctx));
-      return { ...source, ...(await readPlatformTable(lines, host)) };
+      const extent = format === 'family' ? 'prefix' : 'whole';
+      const lines = textLines(decodedChunks(response, PLATFORM_TABLE_LIMITS, ctx, extent));
+      return { ...source, ...(await readPlatformTable(lines, host, format, ctx)) };
     });
     if (read) annotations.set(source.url, read);
     return read;
@@ -60,8 +68,39 @@ export function createPlatformAnnotationService(): PlatformAnnotationService {
     },
 
     async submitter(gpl, ctx) {
+      const source = 'submitter';
+      if (gpl === 'GPL21145' || gpl === 'GPL23976') {
+        const open = () => getServices().http.staticFile(EPIC, {}, ctx);
+        const manifest = await annotation(
+          { gpl, source, url: EPIC },
+          STATIC_HOST,
+          open,
+          ctx,
+          'manifest',
+        );
+        if (!manifest) throw unrecognizedAnswer(STATIC_HOST);
+        return manifest;
+      }
       const view = { targ: 'self', form: 'text', view: 'data' };
       const url = `${accessionUrl(gpl)}&${new URLSearchParams(view)}`;
+      const known = annotations.get(url);
+      if (known) return known;
+      const folder = staticDirectory({ kind: 'GPL', id: gpl }, 'soft');
+      const family = `${STATIC_URL}${folder}${gpl}_family.soft.gz`;
+      const file = () => getServices().http.staticFile(family, { allow404: true }, ctx);
+      try {
+        const table = await annotation(
+          { gpl, source, url: family },
+          STATIC_HOST,
+          file,
+          ctx,
+          'family',
+        );
+        if (table) return table;
+      } catch (error) {
+        if (ctx.signal.aborted || reasonOf(error) !== 'upstream_unavailable') throw error;
+        checkBudget(ctx);
+      }
       const open = () => getServices().http.viewer({ acc: gpl, ...view }, ctx);
       const read = await annotation({ gpl, source: 'submitter', url }, VIEWER_HOST, open, ctx);
       if (!read) throw unrecognizedAnswer(VIEWER_HOST);
@@ -90,7 +129,9 @@ export function findGeneRows(
   annotation: PlatformAnnotation,
   genes: readonly ResolvedGene[],
   unknown: readonly string[] = [],
+  families?: Set<string>,
 ): Map<string, GeneRow[]> {
+  if (!genes.length && !unknown.length) return new Map();
   const byGeneId = new Map<string, Set<string>>();
   const byEnsemblId = new Map<string, Set<string>>();
   const bySymbol = new Map<string, Set<string>>();
@@ -134,6 +175,14 @@ export function findGeneRows(
     };
     const names = symbols.map((symbol) => symbol.toLowerCase());
     const tags = [...names, ...locusTags.map((tag) => tag.toLowerCase())];
+    if (geneIds.length) families?.add('gene_id');
+    if (ensemblIds.length) families?.add('ensembl');
+    tags.forEach((tag) => {
+      const family = identifierFamily(tag);
+      families?.add(family ?? 'symbol');
+      const key = family && systematicKey(tag);
+      if (key && key !== tag) tags.push(key);
+    });
     if (geneIds.length > 0) match(rows, 'gene_id', byGeneId, geneIds);
     else if (ensemblIds.length > 0) match(rows, 'ensembl_id', byEnsemblId, ensemblIds);
     if (geneIds.length > 0 || ensemblIds.length > 0) {
@@ -164,7 +213,8 @@ export function rowIdsNamingGene(gene: GeneRef): string[] {
   return [...(symbol ? [symbol] : []), ...systematic.flatMap((id) => [id, `${id}_at`])];
 }
 
-type GeneColumnKind = 'gene_id' | 'symbol' | 'locus_tag' | 'ensembl' | 'gene_assignment';
+type GeneColumnKind =
+  'gene_id' | 'symbol' | 'locus_tag' | 'ensembl' | 'gene_assignment' | 'accession';
 
 /** Column names, without case, spaces, and underscores. A column can also hold what its name does not say. */
 const KINDS_BY_NAME: ReadonlyMap<string, readonly GeneColumnKind[]> = new Map([
@@ -187,13 +237,15 @@ const KINDS_BY_NAME: ReadonlyMap<string, readonly GeneColumnKind[]> = new Map([
   ['ensemblid', ['ensembl']],
   ['ensemblgeneid', ['ensembl']],
   ['geneassignment', ['gene_assignment']],
+  ['accessions', ['accession']],
+  ['accession', ['accession']],
+  ['probename', ['accession']],
 ]);
 
 /** Cells that name no gene. */
 const EMPTY = new Set(['', '---', '--', '-', '.', 'NA', 'N/A', 'NaN', 'null']);
 
 const NUMBER = /^\d+$/;
-const ENSEMBL_GENE = /^(ENS[A-Z]*G\d{11})(?:\.\d+)?$/;
 
 /** One gene of a row, as far as its cells name it. */
 interface NamedGene {
@@ -219,7 +271,11 @@ class CandidateColumn {
 
   add(cell: string, keep: (text: string) => string): void {
     const isAssignment = this.#kinds.includes('gene_assignment');
-    const values = isAssignment ? assignedGenes(cell) : splitCell(cell);
+    const values = isAssignment
+      ? assignedGenes(cell)
+      : this.#kinds.includes('accession')
+        ? splitCell(cell).filter((value) => systematicKey(value))
+        : splitCell(cell);
     this.rows.push(values.length > 0 ? values.map(keep) : NO_VALUES);
     if (values.length === 0 && (!isAssignment || EMPTY.has(cell.trim()))) return;
     this.#filled++;
@@ -246,7 +302,8 @@ function holds(kind: GeneColumnKind, values: string[]): boolean {
       // Columns called "gene name" hold symbols on some platforms and descriptions on others.
       return values.every((value) => !NUMBER.test(value) && !/\s/.test(value));
     case 'ensembl':
-      return values.some((value) => ENSEMBL_GENE.test(value));
+      return values.some((value) => ensemblGene(value));
+    case 'accession':
     case 'gene_assignment':
       return values.length > 0;
     default:
@@ -281,6 +338,8 @@ function assignedGenes(cell: string): string[] {
 async function readPlatformTable(
   lines: AsyncIterable<string>,
   host: NcbiHost,
+  format: Format,
+  ctx: Context,
 ): Promise<Pick<PlatformAnnotation, 'date' | 'geneColumns' | 'byFeature'>> {
   // Copies, one for each distinct text: a slice of a line would keep the text it was cut from in memory.
   const kept = new Map<string, string>();
@@ -293,41 +352,79 @@ async function readPlatformTable(
     return copy;
   };
 
-  let part: 'start' | 'preamble' | 'header' | 'rows' | 'after' = 'start';
+  const manifest = format === 'manifest';
+  let part: 'start' | 'database' | 'preamble' | 'header' | 'rows' | 'after' = 'start';
   let date: string | undefined;
   const featureIds: string[] = [];
+  let id = 0;
+  const probes: (Probe | undefined)[] = [];
+  let probe: ReturnType<typeof probeReader>;
   let columns: CandidateColumn[] = [];
   const microRnas = new MicroRnaColumns();
   for await (const line of lines) {
     if (part === 'rows') {
-      if (line === '!platform_table_end') {
+      if (
+        manifest
+          ? line === '[Controls]' || line.startsWith('[Controls],')
+          : line === '!platform_table_end'
+      ) {
         part = 'after';
+        if (format === 'family') break;
       } else if (line !== '') {
-        const cells = line.split('\t');
-        microRnas.add(featureIds.length, cells);
-        featureIds.push(Buffer.from(cells[0] ?? '').toString());
+        if (line.startsWith('^')) throw incompleteAnswer(host);
+        const cells = manifest ? assayCells(line) : line.split('\t');
+        if (!manifest) microRnas.add(featureIds.length, cells);
+        featureIds.push(Buffer.from(cells[id] ?? '').toString());
+        if (probe) probes.push(probe(cells));
         for (const column of columns) column.add(cells[column.at] ?? '', keep);
       }
     } else if (part === 'header') {
-      columns = candidateColumns(line.split('\t'));
+      const header = manifest ? assayCells(line) : line.split('\t');
+      if (manifest) {
+        id = header.indexOf('IlmnID');
+        if (id < 0 || !header.includes('UCSC_RefGene_Name')) throw unrecognizedAnswer(host);
+      } else if (!line || line.startsWith('^') || line.startsWith('!'))
+        throw incompleteAnswer(host);
+      columns = candidateColumns(header);
+      probe = probeReader(header, keep);
       part = 'rows';
     } else if (part === 'start') {
-      if (!/^\^(?:Annotation|PLATFORM)\b/i.test(line)) throw unrecognizedAnswer(host);
-      part = 'preamble';
+      if (manifest) {
+        if (line === '[Assay]' || line.startsWith('[Assay],')) part = 'header';
+      } else if (format === 'family' && line.startsWith('^DATABASE')) part = 'database';
+      else if (/^\^(?:Annotation|PLATFORM)\b/i.test(line)) part = 'preamble';
+      else throw unrecognizedAnswer(host);
+    } else if (part === 'database') {
+      if (line.startsWith('^PLATFORM')) part = 'preamble';
+      else if (line.startsWith('^')) throw unrecognizedAnswer(host);
     } else if (part === 'preamble') {
       if (line === '!platform_table_begin') part = 'header';
+      else if (format === 'family' && line.startsWith('^')) break;
       else if (line.startsWith('!Annotation_date')) date = isoDate(line);
     }
   }
   // A platform without a table, such as a sequencer, has a preamble alone.
   if (part !== 'after' && part !== 'preamble') throw incompleteAnswer(host);
 
+  if (manifest && !featureIds.length) throw incompleteAnswer(host);
   const geneColumns = columns.filter(({ kind }) => kind !== undefined);
   return {
     ...(date && { date }),
     geneColumns: geneColumns.map(({ name }) => name),
-    byFeature: annotateRows(featureIds, geneColumns, microRnas.read()),
+    byFeature: annotateRows(featureIds, geneColumns, microRnas.read(), probes, ctx),
   };
+}
+
+/** GEO's assay records occupy one line each. Only quoted records need CSV unescaping. */
+function assayCells(line: string): string[] {
+  if (!line.includes('"')) return line.split(',');
+  try {
+    const rows: string[][] = parse(line);
+    return rows[0] ?? [];
+  } catch (error) {
+    if (!(error instanceof CsvError)) throw error;
+    throw unrecognizedAnswer(STATIC_HOST, error);
+  }
 }
 
 function candidateColumns(header: string[]): CandidateColumn[] {
@@ -341,19 +438,46 @@ function annotateRows(
   featureIds: string[],
   columns: CandidateColumn[],
   microRnas: ReadonlyMap<number, RowMicroRnas>,
+  probes: (Probe | undefined)[],
+  ctx: Context,
 ): Map<string, FeatureAnnotation> {
   const ofKind = (wanted: GeneColumnKind) => columns.filter(({ kind }) => kind === wanted);
   const idColumns = ofKind('gene_id');
   const symbolColumns = ofKind('symbol');
-  const locusColumns = ofKind('locus_tag');
+  const accessionColumns = ofKind('accession');
+  const locusColumns = [...ofKind('locus_tag'), ...accessionColumns];
   const ensemblColumns = ofKind('ensembl');
   const assignmentColumns = ofKind('gene_assignment');
   const valuesAt = (from: CandidateColumn[], row: number) =>
     from.length === 1 ? (from[0]?.rows[row] ?? []) : from.flatMap(({ rows }) => rows[row] ?? []);
 
   const byFeature = new Map<string, FeatureAnnotation>();
+  const symbolsOnly = probes.length > 0 && columns.length === 1 && symbolColumns.length === 1;
   featureIds.forEach((featureId, row) => {
-    const symbols = valuesAt(symbolColumns, row);
+    if (row % 4096 === 0) checkBudget(ctx);
+    const probe = probes[row];
+    const symbols =
+      accessionColumns.length > 0
+        ? valuesAt(symbolColumns, row).filter(
+            (symbol) =>
+              !/^(?:mRNA|COMBINER(?:_EST)?|genome|DarkCorner|NegativeControl)$/i.test(symbol),
+          )
+        : valuesAt(symbolColumns, row);
+    // The large methylation arrays only name genes by symbol.
+    if (symbolsOnly) {
+      const named = microRnas.get(row);
+      if (symbols.length || named || probe) {
+        byFeature.set(featureId, {
+          featureId,
+          symbols: symbols.length > 1 ? [...new Set(symbols)] : symbols,
+          geneIds: NO_VALUES,
+          ensemblIds: NO_VALUES,
+          ...named,
+          ...probe,
+        });
+      }
+      return;
+    }
     const locusTags = valuesAt(locusColumns, row);
     const genes = [
       ...pairGenes(
@@ -362,17 +486,18 @@ function annotateRows(
       ),
       ...unpackAssigned(valuesAt(assignmentColumns, row)),
     ];
-    const ensemblIds = valuesAt(ensemblColumns, row).flatMap(
-      (value) => ENSEMBL_GENE.exec(value)?.[1] ?? [],
+    const ensemblIds = [...valuesAt(ensemblColumns, row), ...symbols, ...locusTags].flatMap(
+      (value) => ensemblGene(value) ?? [],
     );
     const named = microRnas.get(row);
-    if (genes.length === 0 && ensemblIds.length === 0 && !named) return;
+    if (genes.length === 0 && ensemblIds.length === 0 && !named && !probe) return;
     byFeature.set(featureId, {
       featureId,
       ...listGenes(genes),
       ...(symbols.length > 0 && locusTags.length > 0 && { locusTags }),
       ensemblIds: ensemblIds.length > 0 ? [...new Set(ensemblIds)] : NO_VALUES,
       ...named,
+      ...probe,
     });
   });
   return byFeature;

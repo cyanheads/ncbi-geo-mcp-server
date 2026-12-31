@@ -24,8 +24,10 @@ const ofNcbi = (gpl = 'GPL96') => clock.settle(services.platforms.ncbi(gpl, test
 const ofSubmitter = (gpl: string) => clock.settle(services.platforms.submitter(gpl, testContext()));
 
 /** The viewer's answer for a platform. It ends its lines with CRLF, which Git would not keep in a fixture. */
-const viewer = (acc: string, text: string) =>
+const viewer = (acc: string, text: string) => {
+  ncbi.missing(`platforms/GPL${acc.slice(3, -3)}nnn/${acc}/soft/${acc}_family.soft.gz`);
   ncbi.viewer({ acc }, text.replaceAll('\n', '\r\n'), { chunkBytes: 101 });
+};
 
 /** A submitter's table with the given columns after `ID`, read by the service. */
 const made = (columns: string, ...rows: string[]) => {
@@ -135,17 +137,124 @@ describe("NCBI's annotation", () => {
     });
   });
 
-  it('fails on a table over 250 MB, and stops the download there', async () => {
-    // One gzip member for each megabyte, since a gzip file can be several in a row. Its rows are 32 KB, shorter than
-    // the pieces gunzip gives: a line of many pieces takes most of the time this test needs.
+  it('fails on a table over 1024 MiB, and stops the download there', async () => {
     const megabyte = gz(`1\t${'x'.repeat(32 * 1024 - 3)}\n`.repeat(32));
     const start = gz('^Annotation\n!platform_table_begin\nID\tTitle\n');
-    ncbi.file(GPL96, Buffer.concat([start, ...Array<Buffer>(251).fill(megabyte)]));
+    ncbi.file(GPL96, Buffer.concat([start, ...Array<Buffer>(1025).fill(megabyte)]));
     const read = services.platforms.ncbi('GPL96', testContext());
     expect(await clock.settle(outcome(read))).toMatchObject({
-      data: { reason: 'read_limit_exceeded', limitBytes: 250 * 1024 * 1024 },
+      data: { reason: 'read_limit_exceeded', limitBytes: 1024 * 1024 * 1024 },
     });
     expect(ncbi.requests()).toHaveLength(1);
+  });
+});
+
+describe('platform families', () => {
+  const path = 'platforms/GPL13nnn/GPL13534/soft/GPL13534_family.soft.gz';
+  const start = ['^DATABASE = GeoMiame', '!Database_name = GEO', '^PLATFORM = GPL13534'];
+  const header =
+    'ID\tGenome_Build\tCHR\tMAPINFO\tUCSC_RefGene_Name\tUCSC_RefGene_Group\tRelation_to_UCSC_CpG_Island';
+
+  it('reads a platform prefix even when the family far exceeds the table limit', async () => {
+    ncbi.file(
+      path,
+      gz(
+        lines(
+          ...start,
+          '!platform_table_begin',
+          header,
+          'cg05575921\t37\t5\t373378\tAHRR;AHRR\tBody;Body\tN_Shore',
+          'cg2\tGRCh38\tchr5\t373263\t\tBody\tS_Shelf;N_Shore',
+          'cg3\t37\tchr0\t0\tAHRR\tBody\t',
+          '!platform_table_end',
+          '^SAMPLE = GSM1',
+        ),
+      ),
+      { headers: { 'content-length': '145304415218' } },
+    );
+    const table = await ofSubmitter('GPL13534');
+    expect(table.url).toBe(`https://ftp.ncbi.nlm.nih.gov/geo/${path}`);
+    expect(table.byFeature.get('cg05575921')).toMatchObject({
+      symbols: ['AHRR'],
+      site: {
+        genomeBuild: '37',
+        chromosome: '5',
+        position: 373378,
+        geneRegions: ['Body'],
+        island: 'N_Shore',
+      },
+    });
+    expect(table.byFeature.get('cg2')?.site).toEqual({
+      genomeBuild: 'GRCh38',
+      chromosome: '5',
+      position: 373263,
+      island: 'S_Shelf;N_Shore',
+    });
+    expect(table.byFeature.get('cg3')).not.toHaveProperty('site');
+  });
+
+  it.each(['^SAMPLE = GSM1', '^SERIES = GSE1'])(
+    'stops a platform without a table at %s',
+    async (marker) => {
+      ncbi.file(path, brokenOff(lines(...start, marker, '!platform_table_begin'), 'stall'));
+      expect((await ofSubmitter('GPL13534')).byFeature.size).toBe(0);
+    },
+  );
+
+  it('never uses a sample table to complete a truncated platform', async () => {
+    ncbi.file(
+      path,
+      gz(lines(...start, '!platform_table_begin', header, '^SAMPLE = GSM1', '!platform_table_end')),
+    );
+    ncbi.viewer({ acc: 'GPL13534' }, '^PLATFORM = GPL13534\n!platform_table_begin\n');
+    expect(
+      await clock.settle(outcome(services.platforms.submitter('GPL13534', testContext()))),
+    ).toMatchObject({ data: { reason: 'upstream_unavailable' } });
+  });
+
+  it('keeps coordinates with either spelling and omits incomplete sites', async () => {
+    const table = await made(
+      'Chr\tMapInfo\tGenomeBuild\tSymbol',
+      'a\t16\t28797601\t36\tATP2A1',
+      'b\t16\t\t36\tB',
+      'c\t16\t37\t\tC',
+      'd\t\t37\t36\tD',
+    );
+    expect(table.byFeature.get('a')?.site).toEqual({
+      chromosome: '16',
+      position: 28797601,
+      genomeBuild: '36',
+    });
+    for (const id of ['b', 'c', 'd']) expect(table.byFeature.get(id)).not.toHaveProperty('site');
+  });
+});
+
+describe('EPIC manifest', () => {
+  const path = 'platforms/GPL21nnn/GPL21145/suppl/GPL21145_MethylationEPIC_15073387_v-1-0.csv.gz';
+  const rows = [
+    '[Header],,',
+    '[Assay],,',
+    'Name,IlmnID,UCSC_RefGene_Name,CHR,MAPINFO,Genome_Build',
+    '"A,B",cg1,AHRR;AHRR,5,373378,37',
+    'C,cg2,,5,123,36',
+  ];
+  it('shares one parsed assay by URL and keeps the requesting platform', async () => {
+    ncbi.file(path, gz(lines(...rows, '[Controls],,', 'X,ctrl,AHRR')));
+    const first = await ofSubmitter('GPL23976');
+    const second = await ofSubmitter('GPL21145');
+    expect(first.gpl).toBe('GPL23976');
+    expect(second.gpl).toBe('GPL21145');
+    expect(second.byFeature).toBe(first.byFeature);
+    expect(first.url).toBe(`https://ftp.ncbi.nlm.nih.gov/geo/${path}`);
+    expect([...first.byFeature.keys()]).toEqual(['cg1', 'cg2']);
+    expect(first.byFeature.get('cg1')?.symbols).toEqual(['AHRR']);
+    expect(ncbi.requests()).toHaveLength(1);
+  });
+  it('rejects a missing Controls marker', async () => {
+    ncbi.file(path, gz(lines(...rows)));
+    expect(
+      await clock.settle(outcome(services.platforms.submitter('GPL21145', testContext()))),
+    ).toMatchObject({ data: { reason: 'upstream_unavailable', incomplete: true } });
   });
 });
 
@@ -366,6 +475,7 @@ describe("a submitter's table", () => {
   it.each(['not-found', 'private', 'deleted'])(
     'fails on the page for a %s record, which comes with status 200',
     async (page) => {
+      ncbi.missing('platforms/GPLnnn/GPL891/soft/GPL891_family.soft.gz');
       ncbi.viewer({ acc: 'GPL891' }, fixtureText(`viewer/${page}.html`));
       const read = services.platforms.submitter('GPL891', testContext());
       expect(await clock.settle(outcome(read))).toMatchObject({
@@ -380,7 +490,7 @@ describe("a submitter's table", () => {
     expect((await ofNcbi())?.byFeature.size).toBe(7);
     expect((await ofSubmitter('GPL96')).source).toBe('submitter');
     expect((await ofNcbi())?.source).toBe('ncbi');
-    expect(ncbi.requests()).toHaveLength(2);
+    expect(ncbi.requests()).toHaveLength(3);
   });
 });
 
@@ -416,6 +526,20 @@ describe('findGeneRows', () => {
       ([input, rows]) =>
         `${input}: ${rows.map(({ featureId, via }) => `${featureId} by ${via}`).join(', ')}`,
     );
+
+  it('finds only whole systematic IDs in probe names and accession lists', async () => {
+    const table = await made(
+      'Accessions\tProbeName\tGeneName',
+      '27988\tAK068392|Os01g0884300|NA\tcontrol\tmRNA',
+      '30866\tAB028185\tOs01g0884300|mRNA|AB028185\tmRNA',
+      'other\txOs01g0884300\tOs01g08843001|mRNA\tmRNA',
+    );
+    const rice = gene('OsNAC6', '4325006', 'LOC4325006');
+    rice.gene.locusTag = 'OSNPB_010884300';
+    expect(found(table, rice)).toEqual(['OsNAC6: 27988 by locus_tag, 30866 by locus_tag']);
+    expect(findGeneRows(table, [], ['Os01g0884300']).get('Os01g0884300')).toHaveLength(2);
+    expect(found(table, gene('mRNA', '10', 'mRNA'))).toEqual(['mRNA: ']);
+  });
 
   it("finds a gene's rows in a real table by Gene ID, in table order", async () => {
     ncbi.file(GPL96, gz(gpl96));

@@ -401,6 +401,60 @@ describe('rows of an annotated platform', () => {
 });
 
 describe('rows named by gene', () => {
+  it('can still read an ordinary annotation after a long gene lookup', async () => {
+    serveAnnotation(ncbi, 'GPL96', [['117_at', '7157', 'TP53']]);
+    const ctx = testContext();
+    await clock.advance(27_500);
+    const gaps: Gap[] = [];
+    const plan = await clock.settle(
+      planRows(
+        array({ platform: 'GPL96' }),
+        { genes: ['TP53'], features: ['1007_s_at'] },
+        new Map([[HUMAN, [resolved('TP53', tp53)]]]),
+        gaps,
+        ctx,
+      ),
+    );
+    expect(gaps).toEqual([]);
+    expect(plan.rowIds.has('117_at')).toBe(true);
+  });
+
+  it('selects an explicit remapped row separately from the other copies of its gene', async () => {
+    unannotated();
+    const gene = { ...tp53, geneId: '4267', symbol: 'CD99', ensemblIds: ['ENSG00000002586'] };
+    const copy = 'ENSG00000002586.18_2_PAR_Y';
+    const { ids } = await rowsOf(
+      array(),
+      { genes: [copy] },
+      { [HUMAN]: [resolved(copy, gene, 'ensembl_id')] },
+      ['ENSG00000002586.18_2', copy],
+    );
+    expect(ids).toEqual([copy]);
+    const missing = await rowsOf(
+      array(),
+      { genes: [copy, 'CD99'] },
+      { [HUMAN]: [resolved(copy, gene, 'ensembl_id'), resolved('CD99', gene)] },
+      ['ENSG00000002586.18_2'],
+    );
+    expect(missing.found[0]?.matched.map(({ input }) => input)).toEqual(['CD99']);
+    expect(missing.unresolved).toMatchObject([{ input: copy }]);
+  });
+
+  it('keeps a pasted copy ID even when a platform also names a gene-level probe', async () => {
+    serveAnnotation(ncbi, 'GPL1', [['generic', '4267', 'CD99']]);
+    const gene = { ...tp53, geneId: '4267', symbol: 'CD99', ensemblIds: ['ENSG00000002586'] };
+    const copy = 'ENSG00000002586.18_2_PAR_Y';
+    const input = 'ENSG00000002586.18_2_\u200bPAR_Y';
+    const { plan, ids } = await rowsOf(
+      array(),
+      { genes: [input] },
+      { [HUMAN]: [resolved(input, gene, 'ensembl_id')] },
+      ['generic', 'ENSG00000002586.18_2', copy],
+    );
+    expect(plan.rowIds.has(copy)).toBe(true);
+    expect(ids).toEqual([copy]);
+  });
+
   const unannotated = () => {
     serveNoAnnotation(ncbi, 'GPL1');
     serveSubmitterTable(ncbi, 'GPL1', ['SPOT_ID'], [['TP53', 'x']]);
@@ -496,6 +550,24 @@ describe('rows named by gene', () => {
 });
 
 describe('an input without a row', () => {
+  it('requires compatible identifiers for each gene, including versioned matrix row IDs', async () => {
+    serveNoAnnotation(ncbi, 'GPL1');
+    serveSubmitterTable(ncbi, 'GPL1', ['GENE_NAME'], [['z', 'AT3G05730.1']]);
+    const flc = { ...tp53, symbol: 'FLC', locusTag: 'AT5G10140' };
+    const genes = ['TP53', 'FLC'];
+    const lookups = { [HUMAN]: [resolved('TP53', tp53), resolved('FLC', flc)] };
+    const absent = await rowsOf(array(), { genes }, lookups, ['z']);
+    expect(absent.unresolved.map(({ reason }) => reason)).toEqual([
+      'platform_not_annotated',
+      'not_measured',
+    ]);
+    const present = await rowsOf(array(), { genes, features: ['AT5G10140'] }, lookups, [
+      'AT5G10140.1',
+      'AT5G10140.2',
+    ]);
+    expect(present.ids).toEqual(['AT5G10140.1', 'AT5G10140.2']);
+    expect(present.found[0]?.matched).toEqual([{ input: 'FLC', as: 'symbol', via: 'locus_tag' }]);
+  });
   const one = { [HUMAN]: [resolved('TP53', tp53)] };
   const reasonOf = async (
     lookups: Record<string, GeneResolution[] | undefined> = one,
@@ -524,6 +596,7 @@ describe('an input without a row', () => {
 
   it("is not checked when the submitter's table, which could have it, cannot be read", async () => {
     serveAnnotation(ncbi, 'GPL1', [['z', '2064', 'ERBB2']]);
+    ncbi.missing('platforms/GPLnnn/GPL1/soft/GPL1_family.soft.gz');
     ncbi.viewer({ acc: 'GPL1', view: 'data' }, status(503));
     expect(await reasonOf()).toEqual(['not_checked', ["the submitter's gene table of GPL1"]]);
   });
@@ -593,6 +666,7 @@ describe('an input without a row', () => {
 
   it('is not called unknown while a table that could have it is down', async () => {
     serveNoAnnotation(ncbi, 'GPL1');
+    ncbi.missing('platforms/GPLnnn/GPL1/soft/GPL1_family.soft.gz');
     ncbi.viewer({ acc: 'GPL1', view: 'data' }, status(503));
     expect(await reasonOf({ [HUMAN]: [unknown('TP53')] })).toEqual([
       'not_checked',
@@ -763,6 +837,26 @@ describe('a mature microRNA without its strand', () => {
   const gene = (id: string, symbol: string): GeneRef => ({ ...mir21, geneId: id, symbol });
   const genes = ['hsa-miR-21'];
   const asGene = { [HUMAN]: [resolved('hsa-miR-21', mir21, 'alias')] };
+  it('uses the same qualified mature name on a platform as in a file', async () => {
+    serveNoAnnotation(ncbi, 'GPL1');
+    serveSubmitterTable(
+      ncbi,
+      'GPL1',
+      ['miRNA'],
+      [
+        ['a', 'hsa-miR-21'],
+        ['b', 'hsa-mir-21'],
+        ['c', 'hsa-miR-21*'],
+      ],
+    );
+    const { ids } = await rowsOf(
+      array(),
+      { genes: ['miR-21'] },
+      { [HUMAN]: [resolved('miR-21', mir21, 'alias')] },
+      ['a', 'b', 'c'],
+    );
+    expect(ids).toEqual(['a']);
+  });
   const let7a = [gene('406881', 'MIRLET7A1'), gene('406882', 'MIRLET7A2')];
   const severalGenes: Record<string, GeneResolution[]> = {
     [HUMAN]: [{ input: 'hsa-let-7a', status: 'ambiguous', candidates: let7a }],

@@ -156,12 +156,30 @@ const geneName = ({ geneId, symbol }: Feature['genes'][number]) =>
 
 function renderRows(features: readonly Feature[]): string {
   const hasMicroRnas = features.some(({ microRNAs }) => microRNAs);
+  const sites = features.some(({ site }) => site);
   return table(
-    ['Row', 'Genes', ...(hasMicroRnas ? ['MicroRNAs'] : []), 'Matched'],
-    features.map(({ featureId, genes, microRNAs = [], matched }) => [
+    [
+      'Row',
+      'Genes',
+      ...(hasMicroRnas ? ['MicroRNAs'] : []),
+      ...(sites
+        ? ['Chromosome', 'Position', 'Genome build', 'Gene regions', 'CpG island relation']
+        : []),
+      'Matched',
+    ],
+    features.map(({ featureId, genes, microRNAs = [], site, matched }) => [
       codeCell(featureId),
       genes.map(geneName).join(', ') || 'none named',
       ...(hasMicroRnas ? [microRNAs.join(', ') || 'none named'] : []),
+      ...(sites
+        ? [
+            site?.chromosome,
+            site?.position,
+            site?.genomeBuild,
+            site?.geneRegions?.join(', '),
+            site?.island,
+          ]
+        : []),
       matched.map(({ input, as, via }) => `${input}, read as ${as}, via ${via}`).join('; '),
     ]),
   );

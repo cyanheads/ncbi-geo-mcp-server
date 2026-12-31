@@ -59,8 +59,12 @@ const isPlain = (text: string) => /^[ -~]*$/.test(text) && !text.includes('  ');
 export function caselessText(text: string): string {
   if (isPlain(text)) return text.trim().toLowerCase();
   // A capital sigma becomes one letter at the end of a word and another inside it.
-  return plainText(text).replaceAll(MICRO_SIGN, 'μ').toLowerCase().replaceAll('ς', 'σ');
+  return casedText(text).toLowerCase().replaceAll('ς', 'σ');
 }
+
+/** Keep accents and case but treat both spellings of the micro unit alike on sample sheets. */
+export const casedText = (text: string) =>
+  isPlain(text) ? text.trim() : plainText(text).replaceAll(MICRO_SIGN, 'μ');
 
 /** What may be an accented Latin letter: one outside `a` to `z`, or a mark. */
 const ACCENT = /[^\P{Script=Latin}a-zA-Z]|\p{M}/u;
@@ -80,8 +84,7 @@ function withoutAccents(text: string): string {
 export const looseText = (text: string) => withoutAccents(caselessText(text));
 
 /** {@link looseText} with letter case kept, for values that differ by it alone: `GG`, `Gg`, and `gg` are genotypes. */
-export const looseCasedText = (text: string) =>
-  withoutAccents(isPlain(text) ? text.trim() : plainText(text).replaceAll(MICRO_SIGN, 'μ'));
+export const looseCasedText = (text: string) => withoutAccents(casedText(text));
 
 /** Tests whether texts contain `wanted`, by {@link looseText}. None contains invisible characters alone. */
 export function looseFinder(wanted: string): (text: string) => boolean {

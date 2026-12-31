@@ -13,16 +13,18 @@ import { addSearchNotices, addUnsummarized } from '@/mcp-server/tools/search-not
 import { list, renderQuery, studyFields, toStudyFields } from '@/mcp-server/tools/search-output.js';
 import {
   blocks,
+  gapsField,
   link,
   nextOffset,
   pageFields,
+  renderGaps,
   renderPage,
   table,
 } from '@/mcp-server/tools/shared-output.js';
 import { cell, DATA_NOTICE, dataNoticeField, quoted } from '@/mcp-server/tools/submitter-text.js';
 import { buildStudyQuery, queryAsRead, readMisses } from '@/services/entrez/query-builder.js';
 import { resolveStudyTypes } from '@/services/entrez/study-types.js';
-import type { EntrezSummary } from '@/services/ncbi/types.js';
+import type { EntrezSummary, Gap } from '@/services/ncbi/types.js';
 import { type EntrezService, getServices } from '@/services/services.js';
 
 const ORDER = 'newest release first' as const;
@@ -67,7 +69,15 @@ const publicationField = z
     pmcid: z
       .string()
       .optional()
-      .describe('The PMCID, when that was given, without a version: PMC1929138.'),
+      .describe(
+        'The PMCID given or found for a paper without linked studies, without a version: PMC1929138.',
+      ),
+    namedStudies: z
+      .array(z.string())
+      .optional()
+      .describe(
+        'Distinct GSE accessions mentioned in the PMC full text, before filters. Empty when none appear, absent when the text was not read.',
+      ),
     doi: z.string().optional().describe('The DOI, when that was given.'),
     studyCount: z
       .number()
@@ -216,7 +226,7 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       .string()
       .optional()
       .describe(
-        'Keep only the studies GEO links to one paper: its PMID, PMCID, or DOI, alone or in a PubMed, PubMed Central, Europe PMC, or doi.org URL. Other filters still apply.',
+        'Keep only the studies GEO links to one paper: its PMID, PMCID, or DOI, alone or in a PubMed, PubMed Central, Europe PMC, or doi.org URL. Other filters still apply. If GEO links none, publication.namedStudies lists mentions in available PMC full text.',
       ),
     author: z
       .string()
@@ -265,6 +275,9 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       .array(z.string())
       .describe('The GEO types study_type was read as; any one matches. Empty without study_type.'),
     publication: publicationField.optional(),
+    gaps: gapsField
+      .optional()
+      .describe('Parts of the PMC lookup that failed. Absent when none failed.'),
     dataNotice: dataNoticeField,
   }),
 
@@ -305,13 +318,35 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       dataNotice: DATA_NOTICE,
     };
     if (paper?.accessions.length === 0) {
-      notices.add(
-        paper.pmid
-          ? 'No GEO study lists this paper. Many submitters never link one: search the title words or an author.'
-          : `PubMed has no record of this ${paper.pmcid ? 'PMCID' : 'DOI'}, so GEO's links to the paper cannot be read. Search the title words or an author.`,
-      );
+      const gaps: Gap[] = [];
+      const mentions = paper.pmid
+        ? await entrez.namedStudies({ ...paper, pmid: paper.pmid }, gaps, ctx)
+        : {};
+      if (!paper.pmid) {
+        notices.add(
+          `PubMed has no record of this ${paper.pmcid ? 'PMCID' : 'DOI'}, so GEO's links to the paper cannot be read. Search the title words or an author.`,
+        );
+      } else if (mentions.namedStudies?.length) {
+        notices.add(
+          'No GEO study lists this paper. Open accessions from publication.namedStudies with ncbigeo_get_study. These mentions may refer to reused data. Compare authors, titles and dates before attributing the deposit.',
+        );
+      } else {
+        notices.add('No GEO study lists this paper.');
+        notices.add(
+          mentions.namedStudies
+            ? 'The PMC full text names no GSE accession.'
+            : 'PubMed Central full text could not be read, so mentions are unknown.',
+        );
+        notices.add('Search the title words or an author.');
+      }
       notices.write(ctx);
-      return { ...answer, studies: [], total: 0 };
+      return {
+        ...answer,
+        publication: { ...answer.publication, ...mentions },
+        ...(gaps.length > 0 && { gaps }),
+        studies: [],
+        total: 0,
+      };
     }
 
     const searched = { ...filters, platform, studies: paper?.accessions };
@@ -389,6 +424,8 @@ export const searchStudiesTool = tool('ncbigeo_search_studies', {
       output.queryAsRead === undefined ? '' : renderQuery(output.queryAsRead),
       `Study types applied: ${list(studyTypesApplied)}`,
       publication ? `Paper: ${paper.join(', ')}` : '',
+      publication?.namedStudies ? `PMC mentions: ${list(publication.namedStudies)}` : '',
+      renderGaps(output.gaps ?? []),
       table(
         [
           'Study',

@@ -81,9 +81,16 @@ describe('a gene', () => {
     });
     expect(data.columns[1]?.sum).toBe(112);
     expect(data.geneMatches).toEqual([
-      { input: 'tp53', status: 'matched', rows: 1, column: 'Gene', identifiers: ['TP53'] },
+      {
+        input: 'tp53',
+        status: 'matched',
+        rows: 1,
+        column: 'Gene',
+        identifiers: ['TP53'],
+        genes: [{ geneId: '7157', symbol: 'TP53' }],
+      },
     ]);
-    expect(rows('`tp53`')).toEqual(['| `tp53` | matched | 1 | `Gene` | TP53 |  |']);
+    expect(rows('`tp53`')).toEqual(['| `tp53` | matched | 1 | `Gene` | TP53 |  | TP53 (7157) |']);
     expect(data.notice).toBeUndefined();
   });
 
@@ -128,6 +135,7 @@ describe('a gene', () => {
         rows: 1,
         column: 'id',
         identifiers: ['ENSG00000141510'],
+        genes: [{ geneId: '7157', symbol: 'TP53' }],
       },
       expect.objectContaining({ input: 'ERBB2', identifiers: ['ENSG00000141736'] }),
     ]);
@@ -238,12 +246,46 @@ describe('a gene found under another name', () => {
 });
 
 describe('a gene without a row', () => {
+  it('distinguishes incompatible identifiers from a comparable missing tag', async () => {
+    serveTable(
+      tsv(
+        ['probe', 'gene_name', 'S1'],
+        ['x', 'Solyc10g006880.3', 1],
+        ['y', 'Solyc09g010800.5.1', 2],
+        ['z', '-', 3],
+      ),
+    );
+    serveGeneNames(ncbi, ['NOR', 'Solyc10g006880.3'], [{ id: '778200', symbol: 'NOR' }]);
+    const { data, text } = await readFile({ genes: ['NOR', 'Solyc10g006880.3'] });
+    expect(data.columns[1]).toMatchObject({
+      role: 'identifier',
+      idType: 'other',
+      examples: ['Solyc10g006880.3', 'Solyc09g010800.5.1'],
+    });
+    expect(data.geneMatches).toMatchObject([{ status: 'not_searchable' }, { status: 'matched' }]);
+    expect(data.geneMatches[1]).not.toHaveProperty('genes');
+    expect(text).toContain('Whether the file has NOR is not known.');
+  });
+
+  it.each(['LOC107928594', 'Gm12345', 'YAL001C'])(
+    'can still search a column of symbols such as %s',
+    async (symbol) => {
+      serveTable(tsv(['Gene', 'S1'], [symbol, 1]));
+      serveGeneNames(ncbi, ['TP53'], [TP53]);
+      expect((await readFile({ genes: ['TP53'] })).data.geneMatches[0]?.status).toBe('no_row');
+    },
+  );
   it('is said to have none, which is not zero expression', async () => {
     serveTable(bySymbol);
     serveGeneNames(ncbi, ['TP53', 'MDM2'], [TP53, MDM2]);
     const { data, rows } = await readFile({ genes: ['TP53', 'MDM2'] });
-    expect(data.geneMatches[1]).toEqual({ input: 'MDM2', status: 'no_row', rows: 0 });
-    expect(rows('`MDM2`')).toEqual(['| `MDM2` | no_row | 0 |  |  |  |']);
+    expect(data.geneMatches[1]).toEqual({
+      input: 'MDM2',
+      status: 'no_row',
+      rows: 0,
+      genes: [{ geneId: '4193', symbol: 'MDM2' }],
+    });
+    expect(rows('`MDM2`')).toEqual(['| `MDM2` | no_row | 0 |  |  |  | MDM2 (4193) |']);
     expect(data.rows).toHaveLength(1);
     expect(data.notice).toBe('No row names MDM2, which is not zero expression.');
   });
@@ -253,7 +295,14 @@ describe('a gene without a row', () => {
     serveGeneNames(ncbi, ['TP53'], [TP53]);
     const { data } = await readFile({ genes: ['TP53'] });
     expect(data.columns[0]).toMatchObject({ role: 'identifier', idType: 'other' });
-    expect(data.geneMatches).toEqual([{ input: 'TP53', status: 'not_searchable', rows: 0 }]);
+    expect(data.geneMatches).toEqual([
+      {
+        input: 'TP53',
+        status: 'not_searchable',
+        rows: 0,
+        genes: [{ geneId: '7157', symbol: 'TP53' }],
+      },
+    ]);
     expect(data.notice).toContain(
       'Whether the file has TP53 is not known. Column row_id holds identifiers such as AMEX60DD000001. Use contains with one of them.',
     );
@@ -357,8 +406,21 @@ describe('genes beside other inputs', () => {
     expect(last.data).not.toHaveProperty('nextOffset');
   });
 
-  it('are at most 100', async () => {
-    const { failure } = await readFile({ genes: Array.from({ length: 101 }, (_, n) => `G${n}`) });
+  it('accepts 500 genes, including duplicates, independently of the page', async () => {
+    serveTable(bySymbol);
+    serveGeneNames(ncbi, ['TP53', 'ERBB2'], [TP53, ERBB2]);
+    const { data, text } = await readFile({
+      genes: [...Array<string>(499).fill('TP53'), 'ERBB2'],
+      offset: 2,
+    });
+    expect(data.rows).toEqual([]);
+    expect(data.matchedRows).toBe(2);
+    expect(data.geneMatches[1]?.genes).toEqual([{ geneId: '2064', symbol: 'ERBB2' }]);
+    expect(text).toContain('ERBB2 (2064)');
+  });
+
+  it('are at most 500', async () => {
+    const { failure } = await readFile({ genes: Array.from({ length: 501 }, (_, n) => `G${n}`) });
     expect(failure?.code).toBe(JsonRpcErrorCode.InvalidParams);
     expect(failure?.message).toContain('genes');
   });

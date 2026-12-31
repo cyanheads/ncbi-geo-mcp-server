@@ -16,7 +16,7 @@ import type {
   SampleSheet,
 } from '@/services/ncbi/types.js';
 import { getServices } from '@/services/services.js';
-import { cellMatrixAdvice, valueTables } from './study-data.js';
+import { cellMatrixAdvice, isReadme, valueTables } from './study-data.js';
 
 export type ValueType = MatrixRef['valueType'];
 
@@ -201,6 +201,7 @@ export async function findAlternative(
   }
   const advice = cellMatrixAdvice([...files, ...ofSamples]);
   if (advice) return { guidance: `${about} ${advice}` };
+  if (all.some(isReadme)) return { guidance: about };
   return {
     guidance: `${about} It has no table that ncbigeo_read_file can read either. ncbigeo_list_files lists every file it has.`,
   };

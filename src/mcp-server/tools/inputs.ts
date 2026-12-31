@@ -86,7 +86,9 @@ export const whereInput = z
           ),
         values: z
           .array(z.string())
-          .describe('Values to match whole, ignoring case and accents. Any one matches.'),
+          .describe(
+            'Match any whole value. When values differ only in case, prefer the spelling requested (gg, Gg, GG). Otherwise ignore case. Latin accents are optional.',
+          ),
       })
       .describe('One attribute to match.'),
   )

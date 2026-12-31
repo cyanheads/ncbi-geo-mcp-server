@@ -11,6 +11,9 @@ export const CALL_BUDGET_MS = 50_000;
 /** How much earlier than the call a part that may become a gap stops. */
 export const OPTIONAL_PART_MARGIN_MS = 5_000;
 
+/** Time for the matrix read and staging after the platform reads, before the optional-part margin. */
+export const MATRIX_RESERVE_MS = 20_000;
+
 /** Longest wait for the record viewer, before the file server is asked in its place. */
 export const VIEWER_WAIT_MS = 20_000;
 
@@ -19,6 +22,12 @@ export const MATRIX_FILES_WAIT_MS = 25_000;
 
 /** Longest wait in a host's queue, or for a large-read slot. */
 export const MAX_QUEUE_WAIT_MS = 20_000;
+
+/** Leave the search queue to primary calls under load. Allow a short cooldown between requests. */
+export const MENTION_QUEUE_WAIT_MS = 2_000;
+
+/** Give a full text or summary already identified priority over starting another mention lookup. */
+export const ARTICLE_QUEUE_WAIT_MS = 2 * MENTION_QUEUE_WAIT_MS;
 
 /** Files read at once, per process, under the limits below. */
 export const MAX_LARGE_READS = 2;
@@ -67,10 +76,10 @@ export const MAX_PREAMBLE_CHARACTERS = 2_000;
 /** A submitter workbook: `decodedBytes` is the unpacked size in the ZIP directory. */
 export const WORKBOOK_LIMITS: ByteLimits = { storedBytes: 30 * MB, decodedBytes: 400 * MB };
 
-/** A platform table, from NCBI or the submitter. Only the decoded size is limited. */
+/** A platform table, counting only the prefix read from a platform family. */
 export const PLATFORM_TABLE_LIMITS: ByteLimits = {
-  storedBytes: 250 * MB,
-  decodedBytes: 250 * MB,
+  storedBytes: 1024 * MB,
+  decodedBytes: 1024 * MB,
 };
 
 /** Row count times selected samples in one matrix load. */

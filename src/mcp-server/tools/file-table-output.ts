@@ -82,7 +82,9 @@ const columnField = z
     idType: z
       .enum(['gene_id', 'symbol', 'ensembl', 'other'])
       .optional()
-      .describe('Kind of identifier. other: a kind this server cannot map to genes.'),
+      .describe(
+        'Kind of identifier. Other identifiers include systematic gene names and unmapped row IDs.',
+      ),
     examples: z
       .array(z.string())
       .optional()
@@ -125,7 +127,9 @@ const sampleMatchField = z
             measure: z
               .string()
               .optional()
-              .describe('Measure at the end of the header, such as count or avg_signal.'),
+              .describe(
+                'Measure at either end of the header, including qualifiers such as rawcount or normalized_count.',
+              ),
           })
           .describe('One column and its sample.'),
       )
@@ -156,7 +160,7 @@ const geneMatchField = z
     status: z
       .enum(['matched', 'no_row', 'not_searchable', 'ambiguous', 'unknown_gene'])
       .describe(
-        'no_row: no row for the gene or microRNA, which is not zero expression. not_searchable: it could not be looked for, mostly because the file uses identifiers this server cannot map: use contains with one written like the examples in columns. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. unknown_gene: NCBI has no such gene, and no row has this name.',
+        'no_row: no row for the gene or microRNA, which is not zero expression. not_searchable: it could not be looked for, mostly because the file uses identifiers this server cannot map: use contains with one written like the examples in columns. ambiguous: an alias of several genes, listed in candidates, or a microRNA that has no row by that name, where nearNames lists names that can mean it. unknown_gene: the lookup did not resolve the input and no row matched it.',
       ),
     rows: z.number().int().describe('Rows that name the gene, before contains.'),
     column: z.string().optional().describe('The column that names it.'),
@@ -164,6 +168,19 @@ const geneMatchField = z
       .array(z.string())
       .optional()
       .describe('Its identifiers found in the file, which tell its rows apart.'),
+    genes: z
+      .array(
+        z
+          .object({
+            geneId: z.string().describe('NCBI Gene ID.'),
+            symbol: z.string().optional().describe('Gene symbol.'),
+          })
+          .describe('One resolved gene.'),
+      )
+      .optional()
+      .describe(
+        'Distinct genes this input resolved to across organisms, whether or not a row matched.',
+      ),
     candidates: z
       .array(
         z
