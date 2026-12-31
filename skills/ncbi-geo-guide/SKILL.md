@@ -4,7 +4,7 @@ description: Judge GEO data before concluding from ncbigeo_* results. Covers whi
 license: Apache-2.0
 metadata:
   author: cyanheads
-  version: "1.1"
+  version: "1.2"
 ---
 
 ## Scope
@@ -35,7 +35,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 - **A study that lists no samples still has data.** It is usually a reanalysis of public data: the tables are its own, and the samples behind them are in `reanalysisOf`.
 - **A gene or row ID that is not found may be written another way.** Look at `featureIdExamples` of the matrix, or `examples` of a table's identifier column, and ask again in that form.
 - **A search on attributes finds one spelling.** A filter matches the whole name and the whole value, so `sex: female` misses the records that say `gender: F`. Give every likely name and value: [references/attribute-names.md](references/attribute-names.md). There are no ranges: for ages over 60, list 61, 62, and so on. When that still finds little, put the word in the text query or the sample source.
-- **A paper with no linked study may still have one.** Submitters often leave the PubMed ID out. Search the title's words, then an author with a date range. The article's data availability section usually names the accession.
+- **Check who deposited the data.** For a paper without a GEO link, open the accessions in `publication.namedStudies`. In the other direction, `namedInArticles` can lead from a study without a PubMed ID to a paper. Compare titles, authors and dates before attributing the data. A paper can mention a study it reused. If full text is unavailable, search by title words, then author and date range.
 - **`not_measured`, `not_checked`, and `unknown_gene` are three answers.** The matrix has no row for the gene; a source was down, so ask again; neither NCBI nor the platform's table has a gene by that name for this organism. None of them means the gene is not expressed.
 - **Ask for a microRNA with its strand**, as in `hsa-miR-21-5p`: `miR` is the mature microRNA and `mir` the stem-loop, whose values on an array are another molecule's. When `nearNames` lists what the platform or file has instead, choose by the name and say which you took; the two strands are different molecules. NCBI's counts have no mature microRNA, only the stem-loop's gene (`MIR21`), so report that as the gene's reads.
 - **Private, deleted, and not found are three answers too.** Report the date that comes with the first two.
@@ -52,6 +52,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 ### Before grouping
 
 - **In a wide cohort, ask only for what you need.** Pick keys from ncbigeo_get_study and pass them as `attributes`. For the range of a numeric trait, read its `numeric` there instead of paging samples or writing SQL.
+- **Copy the value from the sheet.** `gg`, `Gg` and `GG` can be three genotypes. When none has the casing you send, `where` can select all three. Check the returned values before using the group.
 - **Read titles and descriptions when the attributes do not separate the groups.** Older studies often name the group only there. Build the groups yourself from the accessions.
 - **One attribute can go by two names within a study.** GSE31210 writes `age (years)` on 241 samples and `age` on 5. Compare how many samples have a value with the sample count, and read `ungrouped`.
 - **Two-channel arrays: find the reference before anything else.** Read both channels of a few samples. The channel that holds the same material everywhere is the reference. It is channel 2 in GSE178748 and channel 1 in GSE145082, so never assume.
@@ -66,6 +67,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 - **Look for failed samples.** A `columnTotal` far below the others in its group marks a poor library. Name the sample and give the result with and without it.
 - **Look at the median beside the mean.** With three samples per group one outlier moves the mean, so show the single values too.
 - **Report every probe of a gene separately.** Probes can measure different transcripts, or several genes at once: check `genes` on each row. Average them only when they agree, and say that you did. An `_x_at` probe set on an Affymetrix array can bind related sequences.
+- **Compare methylation coordinates within one genome build.** Keep the probe ID with its `site`. On a probe shared by genes, the region can depend on which gene you selected. A probe lookup or a staged table can show regions for several genes together.
 - **Check how a row was matched.** `via: alias` is the weakest link, since the alias can belong to another gene.
 
 ### Before pooling studies
@@ -79,7 +81,7 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 - **Establish what the numbers are**: raw counts, normalized values, or a results table. The processing notes, the file name, and whether the columns hold whole numbers usually settle it.
 - **Leave unmatched columns unassigned until you know whose they are.** Compare them with the unmatched samples' titles. When `skippedAccessions` lists numbers, pass those to ncbigeo_get_samples: a deleted sample can keep its column in the table. GSE272731 has three.
 - **A warning about identifiers means a spreadsheet turned gene names into dates.** `1-Mar` can be MARCH1 or MARC1. A search for those genes finds nothing, though the row is there.
-- **`not_searchable` says nothing about the gene.** The table uses identifiers that no gene service maps. Find the identifier in the study's own annotation and search for its text.
+- **Separate a row match from a gene identification.** Pass identifiers from the rows back in `genes` and use `geneMatches[].genes` for resolved names. An identifier can match literally without a known gene. Keep a remapping suffix such as `.18_2` and any `_PAR_Y` when selecting a particular Ensembl row. Use the base ID to find all copies. `not_searchable` means the table and the lookup lacked a comparable identifier. Check the examples and use `contains` with the spelling in the file.
 
 ## Workflows
 
@@ -95,11 +97,11 @@ NCBI's Gene Expression Omnibus: study and sample records, NCBI's RNA-seq counts 
 
 **Correlating a gene with a measurement.** Load the genes for that study. The samples table comes with them, and its attributes are text. In DuckDB: `corr(e.value, TRY_CAST(s.ch1_mmse AS DOUBLE))`, with `e` joined to `s` on `gsm`. `TRY_CAST` turns text such as `>89` or `56 years` into NULL without a word, so count the NULLs before you report a mean or a correlation.
 
-**SQL tables.** Any call that stages returns `staged`, with the `canvasId` and the names of its tables. Describe the canvas for the column names, then query it. Pass that ID as `canvas_id` to later calls to put more studies beside the first. Names start with the study's accession, a sample's for one of its files, or `samples` or `files` when no one study holds them all. A load narrowed to some genes or samples has a hash in its names, so it never replaces the full one. Tables expire a day after the canvas was last used. SQL compares text with its case and accents, unlike `where`. A matrix of a microRNA array has a `microrna` column to filter by.
+**SQL tables.** Any call that stages returns `staged`, with the `canvasId` and the names of its tables. Describe the canvas for the column names, then query it. Pass that ID as `canvas_id` to later calls to put more studies beside the first. Names start with the study's accession, a sample's for one of its files, or `samples` or `files` when no one study holds them all. A load narrowed to some genes or samples has a hash in its names, so it never replaces the full one. A canvas can expire or be reclaimed when idle. If it is gone, stage again without its ID. SQL compares text with its case and accents. Check spelling before translating a `where` filter to SQL. A matrix of a microRNA array has a `microrna` column to filter by.
 
 | Table | One row per |
 |:--|:--|
-| `gse…_tpm`, `gse…_raw_count`, `gse…_gpl570` | row and sample, with `feature_id`, `gene_id`, `symbol`, `gsm`, `value`. The same name with `_wide` has a column per sample |
+| `gse…_tpm`, `gse…_raw_count`, `gse…_gpl570` | row and sample, with `feature_id`, `gene_id`, `symbol`, `gsm`, `value`. The same name with `_wide` has a column per sample. Methylation sites add `chromosome`, `position`, `genome_build`, `gene_regions` and `island` when available |
 | `gse…_samples` | sample |
 | `gse…_totals` | sample, with `column_total`, beside NCBI counts only |
 | `gse…_{file}_columns` | column of a submitter's table, with its header, role, `gsm`, `measure`, and `sum` |

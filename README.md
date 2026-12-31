@@ -7,7 +7,7 @@
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.2.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/ncbi-geo-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.5.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/ncbi-geo-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/ncbi-geo-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
+[![Version](https://img.shields.io/badge/Version-0.2.0-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/ncbi-geo-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.6.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/ncbi-geo-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/ncbi-geo-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.1.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.5.0-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
@@ -71,7 +71,7 @@ The answer has statistics for each stage, here from the liver biopsies of 206 pe
 ### `ncbigeo_search_studies` <sub>tool</sub>
 
 - Takes at least one filter: `query` (words or Entrez syntax), `organism`, `study_type`, `platform`, `attributes`, `author`, `institute`, `file_types`, release dates, or sample counts
-- `publication` takes a PMID, PMCID, or DOI, alone or in its URL, and finds the studies GEO links to that paper
+- `publication` takes a PMID, PMCID, or DOI, alone or in its URL, and finds the studies GEO links to that paper. When GEO links no study, `publication.namedStudies` lists accessions mentioned in the available PubMed Central text. A paper may have reused those data
 - `data` keeps studies that `ncbigeo_get_expression` can read: `ncbi_counts` for NCBI's RNA-seq counts, `standard_matrix` for those or array values
 - Returns 20 studies by default and up to 500 a page, newest release first; `include_summary` adds their summaries
 - `attributes` and `institute` match the submitter's whole wording. When one finds nothing, put the word in `query`
@@ -93,7 +93,8 @@ The answer has statistics for each stage, here from the liver biopsies of 206 pe
 ### `ncbigeo_get_study` <sub>tool</sub>
 
 - Takes a GSE accession; a GSM or GDS resolves to its study
-- Returns the study's design, the attributes that separate its samples (`varies: true`), the matrices that are `readable`, which samples have NCBI counts, and up to 25 of the submitter's study-level tables
+- Returns the study's design, the attributes that separate its samples (`varies: true`), the matrices that are `readable`, which samples have NCBI counts, and up to 25 of the submitter's study-level tables. Use `ncbigeo_list_files` for readmes and MTX labels
+- If GEO lists no PubMed ID, `namedInArticles` gives the number of PubMed Central articles mentioning the accession and up to five results. Check `gaps` for incomplete lookups
 - Lists 20 values per attribute by default, up to 1,000, and the span (`numeric`) of an attribute whose values are numbers
 - `reanalysisOf` and `reanalyzedBy` name the studies and samples that share its data. A study that reanalyzes others can list no samples of its own
 - `outcome` is `found`, `private` (with the release date), `deleted` (with the date), `not_found`, or `several_studies` (with candidates)
@@ -103,7 +104,7 @@ The answer has statistics for each stage, here from the liver biopsies of 206 pe
 ### `ncbigeo_get_samples` <sub>tool</sub>
 
 - Takes a `study`, up to 1,000 `samples` (GSM), or both. Without a study, at most 500 are read and the rest return in `deferred`
-- Returns 50 rows by default, up to 1,000; `where` (attribute values) and `contains` (text) filter them, ignoring case and accents, and `attributes` picks the keys to return
+- Returns 50 rows by default, up to 1,000. `attributes` picks the keys to return. `contains` ignores case and accents. `where` also ignores accents and prefers the requested spelling when values differ only in case, so `gg` selects a different genotype from `Gg`
 - `include` adds `protocols`, `processing`, `files`, or `identifiers`: the BioSample, the SRA experiment, and its public runs (SRR), which hold the raw reads
 - Some studies name their groups only in sample titles. In a two-channel array study, attribute keys start with `ch1:` or `ch2:`
 - `unavailable` lists samples that could not be shown, each with its `state`; `stage: true` loads the matched samples for SQL
@@ -122,11 +123,12 @@ Where a study's values come from, and which tool reads them:
 
 Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files are not read. `ncbigeo_list_files` gives their download URLs.
 
-- Takes a `study` plus `genes` (up to 100), `features` (up to 200 row or probe IDs), or `stage`. A gene can be a symbol, alias, locus tag, NCBI Gene ID, or Ensembl gene ID. On microRNA arrays it can also be a mature microRNA's miRBase name or accession (`hsa-miR-21-5p`)
+- Takes a `study` plus `genes` (up to 500), `features` (up to 500 row or probe IDs), or `stage`. A gene can be a symbol, alias, locus tag, NCBI Gene ID, Ensembl gene ID, FlyBase ID, or WormBase ID. On microRNA arrays it can also be a mature microRNA's miRBase name or accession (`hsa-miR-21-5p`)
 - `group_by` takes up to 3 attribute keys and makes at most 100 groups; `groups` takes up to 50 lists of samples you name yourself. `attributes` picks the keys returned for each sample
 - Returns n, missing, mean, median, standard deviation, minimum, and maximum. Single values are left out of grouped results unless `include_values` is set
 - Runs no differential-expression test; `geo2rUrl` links GEO's own page for one, where the study has it
 - Each probe of a gene is its own row. A page holds 25 rows per matrix (up to 100) and the values of 50 samples (up to 500), those with a value first
+- On methylation arrays, `site` gives the chromosome, position and genome build when known. Check `geneRegions` and `island` where available. Both EPIC platforms GPL21145 and GPL23976 use the manifest deposited under GPL21145
 - Submitter values can be raw, normalized, or logged, and two-channel arrays hold ratios: read `columnDefinitions` and `dataProcessing` before comparing
 - `unresolved` says why an input has no row. `not_measured` means the matrix lacks the gene, which is not zero expression. For an unknown row ID, `featureIdExamples` shows how the matrix writes them
 - A matrix over 300 MB compressed or 1 GB unpacked is `too_large`. `stage: true` loads up to 40 million values and 8,000 samples for SQL
@@ -145,8 +147,9 @@ Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files 
 
 - Takes up to 200 file names or URLs and reads the first 50; the rest return in `deferred`. Per-sample files with matching columns stack into one table
 - Reads CSV, TSV, TXT, BED-style, XLSX, and XLS, gzipped or not. `sheet` picks a workbook sheet, and `header_row` corrects a header read wrong
-- Returns 25 rows by default (up to 1,000) and 50 columns (up to 5,000); `genes` (up to 100, microRNA names and accessions included), `contains`, and `columns` narrow the table, and `stage: true` loads it for SQL
-- Each column comes with its role, identifier columns with `examples` to search for, and number columns with a whole-file sum (the library size, for counts). `sampleMatch` ties columns to samples and lists the ones it could not match
+- Returns 25 rows by default (up to 1,000) and 50 columns (up to 5,000); `genes` (up to 500, microRNA names and accessions included), `contains`, and `columns` narrow the table, and `stage: true` loads it for SQL
+- Each column comes with its role, identifier columns with `examples` to search for, and number columns with a whole-file sum (the library size, for counts). `sampleMatch` ties columns to samples and lists the ones it could not match. Headers can include a measure before or after the sample name, or an Illumina sample number
+- `geneMatches[].genes` names the genes resolved for each input. A literal row match can lack a gene identification. `not_searchable` means the identifiers could not answer the question
 - One call reads up to 100 MB of text files (200 MB unpacked). A workbook can be up to 30 MB, and a table up to 50,000 columns wide
 
 ---
@@ -155,7 +158,7 @@ Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files 
 
 - Takes the `canvas_id` of a set of loaded tables: `staged.canvasId` in the answer to any call with `stage: true`. Keep it, since no tool lists them
 - Returns each table's row count, source, and columns, with DuckDB types and the submitter's own names; 50 columns per table by default, up to 5,000
-- Tables expire 24 hours after they were last used
+- The default idle lifetime is 24 hours. Deployments can set a shorter lifetime or reclaim an idle canvas when full. Stage the data again if the canvas expires
 
 ---
 
@@ -163,6 +166,7 @@ Single-cell containers (H5, H5AD, RDS, MTX), signal tracks, and raw array files 
 
 - Takes a `canvas_id` and one `SELECT` of up to 50,000 characters; `DESCRIBE` and `SUMMARIZE` of one table work too
 - Returns 100 rows by default, up to 10,000; `truncated: true` means more follow. An answer over 8 MB or 2,000 columns fails `result_too_large`
+- Repeated column names get numeric suffixes. An explicit alias such as `x:1` keeps its name even if two other columns are called `x`
 - Attribute columns are text, so numbers need `TRY_CAST`, which turns a value such as `56 years` into NULL. `COUNT` and other 64-bit integers come back as strings
 - Functions that read files or settings are refused, as is SQL that would build very long texts or lists
 
@@ -272,7 +276,7 @@ When on, the server sends a summary to `https://telemetry.cyanheads.com/v1/repor
 
 ### Local development
 
-Requires [Bun v1.4.4](https://bun.sh/) or higher (or Node.js v24+).
+Requires [Bun v1.5.0](https://bun.sh/) or higher (or Node.js v24+).
 
 - **Clone and install**:
 

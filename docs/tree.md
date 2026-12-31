@@ -1,6 +1,6 @@
 # ncbi-geo-mcp-server - Directory Structure
 
-Generated on: 2026-12-24 21:11:19
+Generated on: 2026-12-31 04:49:32
 
 ```text
 ncbi-geo-mcp-server/
@@ -133,7 +133,6 @@ ncbi-geo-mcp-server/
 │   ├── lint-mcp.ts
 │   ├── lint-packaging.ts
 │   ├── list-skills.ts
-│   ├── prune-musl-packages.ts
 │   ├── release-github.ts
 │   └── tree.ts
 ├── skills/
@@ -225,6 +224,8 @@ ncbi-geo-mcp-server/
 │   │   ├── entrez/
 │   │   │   ├── entrez-service.ts
 │   │   │   ├── field-tags.ts
+│   │   │   ├── pmc-article.ts
+│   │   │   ├── pmc-search.ts
 │   │   │   ├── publication.ts
 │   │   │   ├── query-builder.ts
 │   │   │   ├── sra-runs.ts
@@ -252,7 +253,9 @@ ncbi-geo-mcp-server/
 │   │   │   ├── human-gene-table.ts
 │   │   │   ├── microrna-names.ts
 │   │   │   ├── microrna-rows.ts
-│   │   │   └── platform-annotation-service.ts
+│   │   │   ├── platform-annotation-service.ts
+│   │   │   ├── probe-sites.ts
+│   │   │   └── systematic-ids.ts
 │   │   ├── geo/
 │   │   │   ├── attributes.ts
 │   │   │   ├── curated-groups.ts
@@ -385,6 +388,7 @@ ncbi-geo-mcp-server/
 │   │   ├── entrez/
 │   │   │   ├── entrez-service.test.ts
 │   │   │   ├── field-tags.test.ts
+│   │   │   ├── pmc-article.test.ts
 │   │   │   ├── query-builder.test.ts
 │   │   │   ├── sra-runs.test.ts
 │   │   │   └── study-types.test.ts
@@ -450,6 +454,7 @@ ncbi-geo-mcp-server/
 │   │   ├── count-limit.test.ts
 │   │   ├── dataframe-errors.test.ts
 │   │   ├── dataframe-page.test.ts
+│   │   ├── expression-methylation.test.ts
 │   │   ├── expression-micrornas.test.ts
 │   │   ├── file-genes.test.ts
 │   │   ├── file-link.test.ts
@@ -467,7 +472,8 @@ ncbi-geo-mcp-server/
 │   │   ├── shared-output.test.ts
 │   │   ├── study-data.test.ts
 │   │   ├── study-matrices.test.ts
-│   │   └── submitter-text.test.ts
+│   │   ├── submitter-text.test.ts
+│   │   └── systematic-genes.test.ts
 │   └── index.test.ts
 ├── .dockerignore
 ├── .env.example
