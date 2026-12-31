@@ -162,6 +162,16 @@ describe('a result', () => {
     expect(rows('GSM1')).toEqual(['| GSM1 | GSM2 | Liver, drug |']);
   });
 
+  it('reserves suffixes the SELECT already uses, even when it returns no rows', async () => {
+    const sql = 'SELECT 1 AS x, 2 AS x, 3 AS "x:1", 4 AS x, 5 AS "x:1"';
+    const { data, text } = await select(sql);
+    const keys = ['x', 'x:2', 'x:1', 'x:3', 'x:1:1'];
+    expect(data.columns).toEqual(keys);
+    expect(data.rows).toEqual([{ x: 1, 'x:2': 2, 'x:1': 3, 'x:3': 4, 'x:1:1': 5 }]);
+    expect(text).toContain('| 1 | 2 | 3 | 4 | 5 |');
+    expect((await select(`${sql} WHERE false`)).data.columns).toEqual(keys);
+  });
+
   it('keeps columns named like the properties of an object', async () => {
     const { data } = await select('SELECT 1 AS "constructor", 2 AS "toString"');
     expect(data.rows).toEqual([{ constructor: 1, toString: 2 }]);
@@ -335,8 +345,8 @@ describe('a statement that is refused', () => {
   const { ValidationError, NotFound } = JsonRpcErrorCode;
 
   it.each<[string, string, JsonRpcErrorCode, string]>([
-    ['SELECT * FROM nope', 'missing_table', NotFound, 'dataframe-describe'],
-    ['SELECT nope FROM gse1_samples', 'invalid_sql', ValidationError, 'dataframe-describe'],
+    ['SELECT * FROM nope', 'missing_table', NotFound, 'ncbigeo_dataframe_describe'],
+    ['SELECT nope FROM gse1_samples', 'invalid_sql', ValidationError, 'ncbigeo_dataframe_describe'],
     ['SELECT nope(1)', 'invalid_sql', ValidationError, 'Correct the function'],
     ['SELECT gsm FROM gse1_samples WHERE', 'invalid_sql', ValidationError, 'Fix the SQL syntax'],
     [
@@ -345,32 +355,62 @@ describe('a statement that is refused', () => {
       ValidationError,
       'TRY_CAST',
     ],
-    ['DROP TABLE gse1_samples', 'non_select_statement', ValidationError, 'single SELECT'],
+    [
+      'DROP TABLE gse1_samples',
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
     [
       "INSERT INTO gse1_samples (gsm) VALUES ('x')",
       'non_select_statement',
       ValidationError,
-      'single SELECT',
+      'Send exactly one SELECT statement',
     ],
     [
       'UPDATE gse1_samples SET gsm = NULL',
       'non_select_statement',
       ValidationError,
-      'single SELECT',
+      'Send exactly one SELECT statement',
     ],
-    ['CREATE TABLE x AS SELECT 1', 'non_select_statement', ValidationError, 'single SELECT'],
-    ["COPY gse1_samples TO '/tmp/x.csv'", 'non_select_statement', ValidationError, 'single SELECT'],
-    ["ATTACH 'x.db'", 'non_select_statement', ValidationError, 'single SELECT'],
-    ['SET memory_limit = 1', 'non_select_statement', ValidationError, 'single SELECT'],
-    ['PRAGMA database_size', 'non_select_statement', ValidationError, 'single SELECT'],
-    ['EXPLAIN SELECT 1', 'non_select_statement', ValidationError, 'single SELECT'],
+    [
+      'CREATE TABLE x AS SELECT 1',
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
+    [
+      "COPY gse1_samples TO '/tmp/x.csv'",
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
+    ["ATTACH 'x.db'", 'non_select_statement', ValidationError, 'Send exactly one SELECT statement'],
+    [
+      'SET memory_limit = 1',
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
+    [
+      'PRAGMA database_size',
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
+    [
+      'EXPLAIN SELECT 1',
+      'non_select_statement',
+      ValidationError,
+      'Send exactly one SELECT statement',
+    ],
     [
       'PIVOT gse1_gpl570 ON gsm USING first(value)',
       'non_select_statement',
       ValidationError,
       'lists its values',
     ],
-    ['', 'non_select_statement', ValidationError, 'single SELECT'],
+    ['', 'non_select_statement', ValidationError, 'Send exactly one SELECT statement'],
     ['SELECT 1; SELECT 2', 'multi_statement', ValidationError, 'exactly one SELECT'],
     ['SELECT 1; DROP TABLE gse1_samples', 'multi_statement', ValidationError, 'exactly one SELECT'],
     ["SELECT * FROM read_text('/etc/hosts')", 'denied_function', ValidationError, 'staged tables'],
@@ -406,7 +446,7 @@ describe('a statement that is refused', () => {
       'SELECT * FROM duckdb_settings()',
       'plan_operator_not_allowed',
       ValidationError,
-      'read-only SELECT',
+      'ordinary SELECT features',
     ],
     ["SELECT 'a\0b'", 'invalid_sql', ValidationError, 'Fix the SQL the message names'],
     [
@@ -613,7 +653,9 @@ describe('an error in the SQL', () => {
   it('quotes the caller’s line, or none', async () => {
     const { canvas_id } = await stageStudy();
     const unknown = await query({ canvas_id, sql: 'SELECT nope\nFROM gse1_samples' });
-    expect(unknown.failure?.message).toContain('LINE 1: SELECT nope');
+    expect(unknown.failure?.message).toContain('Referenced column "nope"');
+    expect(unknown.failure?.message).not.toContain('LINE 1:');
+    expect(unknown.failure?.data.binderMessage).toContain('LINE 1: SELECT nope');
     const failed = await query({ canvas_id, sql: "SELECT 'x'::DOUBLE FROM gse1_samples" });
     expect(failed.failure).toMatchObject({ data: { reason: 'sql_execution_error' } });
     for (const { failure } of [unknown, failed]) {

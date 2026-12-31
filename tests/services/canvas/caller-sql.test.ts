@@ -215,9 +215,10 @@ describe('a text column used as a number', () => {
     expect(message).not.toContain('^');
   });
 
-  it('keeps the line DuckDB quotes, without the pointer under it', async () => {
-    const { message } = await refusal('SELECT gsm FROM samples WHERE title > 60');
-    expect(message).toMatch(/\n\nLINE 1: SELECT gsm FROM samples WHERE title > 60$/);
+  it('keeps the quoted line in the binder details only', async () => {
+    const { message, data } = await refusal('SELECT gsm FROM samples WHERE title > 60');
+    expect(data?.binderMessage).toContain('LINE 1: SELECT gsm FROM samples WHERE title > 60');
+    expect(message).not.toContain('LINE 1:');
   });
 
   it('is told from a column that is not there', async () => {

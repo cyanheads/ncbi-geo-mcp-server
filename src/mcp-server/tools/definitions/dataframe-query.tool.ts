@@ -24,13 +24,15 @@ const rowLimit = countLimit({
   description: 'Rows to return.',
 });
 
-/** The keys of a row: a second column named `gsm` is `gsm:1`. */
+/** Reserve explicit aliases before assigning suffixes so a later `gsm:1` cannot overwrite a second `gsm`. */
 function rowKeys(columns: readonly string[]): string[] {
-  const uses = new Map<string, number>();
+  const reserved = new Set(columns);
+  const next = new Map<string, number>();
   return columns.map((name) => {
-    const earlier = uses.get(name) ?? 0;
-    uses.set(name, earlier + 1);
-    return earlier === 0 ? name : `${name}:${earlier}`;
+    let suffix = next.get(name) ?? 0;
+    while (suffix > 0 && reserved.has(`${name}:${suffix}`)) suffix++;
+    next.set(name, suffix + 1);
+    return suffix === 0 ? name : `${name}:${suffix}`;
   });
 }
 
@@ -179,7 +181,7 @@ export const dataframeQueryTool = tool('ncbigeo_dataframe_query', {
     columns: z
       .array(z.string())
       .describe(
-        'Column names in the order of the SELECT. They are the keys of each row; a repeated name gets :1, then :2.',
+        'Row keys in SELECT order. Repeated names get :1, :2 and so on, skipping names already in the SELECT.',
       ),
     rows: z
       .array(z.looseObject({}).describe('One row, by column name.'))

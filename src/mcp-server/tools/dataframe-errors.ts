@@ -3,6 +3,7 @@
  * @module mcp-server/tools/dataframe-errors
  */
 
+import { DUCKDB_ERROR_REASONS } from '@cyanheads/mcp-ts-core/canvas';
 import { McpError } from '@cyanheads/mcp-ts-core/errors';
 import { reasonOf } from '@/services/ncbi/call-budget.js';
 
@@ -15,13 +16,13 @@ const RUNNING_BINDER_ERROR = /^Canvas query failed: Binder Error:/;
 /** Why the call failed, where the canvas does not say or its hint needs replacing. */
 function correction(error: McpError): { hint: string; reason: string } | undefined {
   const { message } = error;
-  if (message.startsWith('Out of Memory Error')) {
+  const reason = reasonOf(error);
+  if (reason === DUCKDB_ERROR_REASONS.queryOutOfMemory) {
     return {
       reason: 'out_of_memory',
       hint: 'Filter the rows, select only the columns you need, and aggregate a table before joining it. For a median or another quantile, approx_quantile needs far less memory.',
     };
   }
-  const reason = reasonOf(error);
   if (reason === 'plan_operator_not_allowed' && CATALOG_OPERATORS.test(message)) {
     return {
       reason,

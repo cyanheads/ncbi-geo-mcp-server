@@ -11,6 +11,7 @@ import {
   timeout,
   validationError,
 } from '@cyanheads/mcp-ts-core/errors';
+import { httpErrorFromResponse } from '@cyanheads/mcp-ts-core/utils';
 import { describe, expect, it } from 'vitest';
 import { STATIC_HOST, VIEWER_HOST } from '@/services/ncbi/hosts.js';
 import {
@@ -45,13 +46,13 @@ describe('renameUpstreamError', () => {
   it.each([
     ['12', 12],
     [' 12 ', 12],
-    [2.2, 3],
     [new Date(START.getTime() + 30_500).toUTCString(), 30],
     [new Date(START.getTime() - 30_000).toUTCString(), 1],
     ['soon', 7],
     [undefined, 7],
-  ])('reads a Retry-After of %j as %i seconds, or takes its own pause', (retryAfter, expected) => {
-    const limited = new McpError(JsonRpcErrorCode.RateLimited, 'x', { status: 429, retryAfter });
+  ])('uses Retry-After %j or its own pause (%i s)', async (retryAfter, expected) => {
+    const headers = retryAfter ? { 'Retry-After': retryAfter } : {};
+    const limited = await httpErrorFromResponse(new Response(null, { status: 429, headers }));
     expect(rename(limited, 6400)).toMatchObject({
       data: { reason: 'rate_limited', retryAfter: expected },
     });
@@ -60,11 +61,17 @@ describe('renameUpstreamError', () => {
   it('keeps the wait that comes with a 503', () => {
     const busy = new McpError(JsonRpcErrorCode.ServiceUnavailable, 'x', {
       status: 503,
-      retryAfter: '30',
+      retryAfter: 30,
     });
     expect(rename(busy)).toMatchObject({
       message: "NCBI's record viewer answered with HTTP status 503.",
       data: { reason: 'upstream_unavailable', status: 503, retryAfter: 30 },
+    });
+  });
+
+  it('rounds a fractional pause up to the next second', () => {
+    expect(rename(rateLimited('x', { retryAfter: 2.2 }))).toMatchObject({
+      data: { reason: 'rate_limited', retryAfter: 3 },
     });
   });
 

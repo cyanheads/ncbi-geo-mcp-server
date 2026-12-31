@@ -8,7 +8,7 @@ import type { TableColumn } from '@/services/ncbi/types.js';
 
 /**
  * A cell as its column takes it. In a number column a missing or infinite value is `null`. Any other text there
- * throws, since the whole file was read to call the column a number, and DuckDB would store the cell as `NaN`.
+ * throws, since a column classified as numeric passed that check over the whole file.
  */
 export function sqlValue(cell: Cell | undefined, type: TableColumn['type']): Cell {
   if (type === 'text') return cell ?? null;

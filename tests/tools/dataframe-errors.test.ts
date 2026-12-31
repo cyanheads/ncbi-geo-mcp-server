@@ -52,10 +52,10 @@ describe('dataframeError', () => {
     expect(thrown.data?.reason).toBe(original.data?.reason);
   });
 
-  it('gives running out of memory a reason, which the canvas leaves out', async () => {
+  it('maps the canvas memory failure to the declared reason', async () => {
     const sql = "SELECT array_agg(repeat('x', 1000) || range) FROM range(3000000)";
     const { original, thrown } = await failure(sql);
-    expect(original.data?.reason).toBeUndefined();
+    expect(original.data?.reason).toBe('query_out_of_memory');
     expect(thrown).toMatchObject({
       code: JsonRpcErrorCode.DatabaseError,
       message: original.message,
@@ -79,6 +79,8 @@ describe('dataframeError', () => {
   });
 
   it('leaves alone what is not an error of the server', () => {
+    const other = new McpError(JsonRpcErrorCode.DatabaseError, 'Out of Memory Error');
+    expect(dataframeError(other)).toBe(other);
     const cancelled = new DOMException('The caller left.', 'AbortError');
     expect(dataframeError(cancelled)).toBe(cancelled);
     const declared = new McpError(JsonRpcErrorCode.NotFound, 'x', { reason: 'canvas_not_found' });

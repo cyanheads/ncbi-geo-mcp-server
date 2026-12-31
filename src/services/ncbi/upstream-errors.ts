@@ -75,15 +75,6 @@ export function matrixNotNumeric(gsm: string, rowNumber: number): McpError {
   );
 }
 
-/** Seconds to wait, from delta-seconds or an HTTP date. */
-function retryAfterSeconds(value: unknown): number | undefined {
-  if (typeof value === 'number') return Number.isFinite(value) ? Math.ceil(value) : undefined;
-  if (typeof value !== 'string') return;
-  if (/^\s*\d+\s*$/.test(value)) return Number(value);
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : Math.max(0, Math.ceil((at - Date.now()) / 1000));
-}
-
 /**
  * The declared failure for an error the framework's fetch, pacer, or retry raised on a request to `host`.
  * A caller's cancellation, an error that is already declared, and a programming error come back unchanged.
@@ -102,7 +93,7 @@ export function renameUpstreamError(
   const { data } = error;
   const reason = reasonOf(error);
   if (reason === 'retry_deadline_exceeded') return callTimedOut(error);
-  const retryAfter = retryAfterSeconds(data?.retryAfter);
+  const retryAfter = typeof data?.retryAfter === 'number' ? Math.ceil(data.retryAfter) : undefined;
 
   if (reason === 'pacer_shed') {
     return rateLimited(
