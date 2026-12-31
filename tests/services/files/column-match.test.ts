@@ -183,6 +183,79 @@ describe('a measure at the end of a header', () => {
   });
 });
 
+describe('measure and sample number in a column name', () => {
+  it('prefers whole sample names to measure-stripped alternatives even for short names', () => {
+    expect(pairs(['S1', 'FPKM.S1'], titled('S1', 'FPKM.S1'))).toEqual([
+      ['S1', 'GSM11'],
+      ['FPKM.S1', 'GSM12'],
+    ]);
+    expect(pairs(['WT_count', 'KO_count'], titled('WT', 'KO', 'count.WT'))).toEqual([
+      ['WT_count', 'GSM11'],
+      ['KO_count', 'GSM12'],
+    ]);
+  });
+
+  it('leaves a qualifier in the title when the longer name exists', () => {
+    const sheet = titled('DNCB1_raw', 'DNCB1');
+    expect(pairs(['DNCB1_raw_count'], sheet)).toEqual([['DNCB1_raw_count', 'GSM11']]);
+    expect(matchColumns(['DNCB1_raw_count', 'DNCB1_rawCount'], sheet).matched).toMatchObject([
+      { gsm: 'GSM11', measure: 'count' },
+      { gsm: 'GSM12', measure: 'rawcount' },
+    ]);
+    expect(pairs(['DNCB1_raw_count', 'count.DNCB1_raw'], sheet)).toEqual([]);
+    const descriptions = described(['donor', { description: ['Library name: DNCB1_raw'] }]);
+    expect(matchColumns(['DNCB1_raw_count'], descriptions).matched[0]?.measure).toBe('count');
+    const stems = described(['donor', { files: [suppl('GSM11', 'GSM11_DNCB1_raw.txt')] }]);
+    expect(matchColumns(['DNCB1_raw_count'], stems).matched[0]?.measure).toBe('count');
+  });
+
+  it('counts a qualified measure once across spelling variants', () => {
+    expect(pairs(['raw_count.S1', 'S1_rawCount'], titled('S1'))).toEqual([]);
+  });
+
+  it('separates measures from either end and keeps qualifiers', () => {
+    const headers = ['FPKM.DNCB1', 'count.DNCB1', 'DNCB1_rawCount', 'DNCB1_normalized_count'];
+    const result = matchColumns(headers, titled('DNCB1'));
+    expect(result.matched.map(({ gsm, measure }) => [gsm, measure])).toEqual([
+      ['GSM11', 'fpkm'],
+      ['GSM11', 'count'],
+      ['GSM11', 'rawcount'],
+      ['GSM11', 'normalized_count'],
+    ]);
+  });
+
+  it.each(['_S12', '_s12_L001', '_S12_L001_R1_001', '_S12_L002_R2_001'])(
+    'tries a column without %s only after its full name',
+    (suffix) => {
+      const name = `IG-1${suffix}`;
+      expect(pairs([name], titled('IG-1', name))).toEqual([[name, 'GSM12']]);
+      expect(pairs([name], described(['donor', { description: ['IG-1'] }]))).toEqual([
+        [name, 'GSM11'],
+      ]);
+    },
+  );
+
+  it('combines measure, sample number and a leading X on the sample side', () => {
+    const sheet = described(['donor', { description: ['Library name: X22MY2'] }]);
+    expect(pairs(['expectedCounts_22MY2_S5'], sheet)).toEqual([
+      ['expectedCounts_22MY2_S5', 'GSM11'],
+    ]);
+  });
+
+  it('keeps an exact match when a second sample title starts with a measure', () => {
+    expect(pairs(['DNCB1', 'FPKM.DNCB1'], titled('DNCB1', 'FPKM.DNCB1'))).toEqual([
+      ['DNCB1', 'GSM11'],
+      ['FPKM.DNCB1', 'GSM12'],
+    ]);
+  });
+
+  it('does not collapse sample numbers, numeric names or genes into another sample', () => {
+    expect(pairs(['patient_S1', 'patient_S2'], titled('patient'))).toEqual([]);
+    expect(pairs(['Count_1', 'TPM1_KO'], titled('1', 'KO'))).toEqual([]);
+    expect(pairs(['Count_1', 'TPM1_KO'], titled('Count_1', 'TPM1_KO'))).toHaveLength(2);
+  });
+});
+
 describe('a whole word of one title', () => {
   // GSE54516: 99 patients, each named at the end of a title.
   it('is the last thing tried, and says so', () => {

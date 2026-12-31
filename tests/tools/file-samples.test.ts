@@ -68,6 +68,18 @@ describe('the columns of a study’s table', () => {
     expect(rows('GSM903')).toEqual(['| GSM903 | Kidney 1 |']);
   });
 
+  it('pairs a prefixed measure and a qualified count with the same sample', async () => {
+    serveTable(tsv(['Gene', 'FPKM.IG-1_S12', 'IG-1_rawCount'], ['TP53', 0.5, 5]), [
+      { gsm: 'GSM901', title: 'Donor', description: 'Library name: IG-1' },
+    ]);
+    const { data, text } = await readFile();
+    expect(data.sampleMatch?.matched).toMatchObject([
+      { column: 'FPKM.IG-1_S12', gsm: 'GSM901', measure: 'fpkm' },
+      { column: 'IG-1_rawCount', gsm: 'GSM901', measure: 'rawcount' },
+    ]);
+    expect(text).toContain('| GSM901 | Donor | rawcount |');
+  });
+
   it('can be several to a sample, each with its measure', async () => {
     serveTable(tsv(['Gene', 'MEG-1_Count', 'MEG-1_FPKM'], ['TP53', 5, 0.5]), [
       { gsm: 'GSM901', title: 'MEG-1' },

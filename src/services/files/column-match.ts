@@ -5,9 +5,12 @@
 
 import type { OpenTable, Sample, SampleMatch, SampleSheet } from '@/services/ncbi/types.js';
 
-/** A measure at the end of a column name: `MEG-1_Count`, `S1.tpm`, `S1 (FPKM)`, and those of Illumina's arrays, `S1.AVG_Signal` and `S1.Detection Pval`. */
+/** Keep qualifiers so raw and normalized counts can belong to the same sample. */
 const MEASURE =
-  /[\s._-]*[\s._(-](?<measure>counts?|cpm|tpm|fpkm|rpkm|(?:avg[\s._-]?)?signal|detection[\s._-]?p[\s._-]?val(?:ue)?|avg[\s._-]?nbeads|bead[\s._-]?stderr)\)?$/i;
+  /(?<measure>(?:(?<qualifier>raw|norm(?:alized)?|expected|read)[\s._-]?)?(?:counts?|cpm|tpm|fpkm|rpkm|(?:avg[\s._-]?)?signal|detection[\s._-]?p[\s._-]?val(?:ue)?|avg[\s._-]?nbeads|bead[\s._-]?stderr))/;
+const LAST = new RegExp(String.raw`[\s._(-]${MEASURE.source}\)?$`);
+const FIRST = new RegExp(String.raw`^${MEASURE.source}[\s._-]+`);
+const SAMPLE_NUMBER = /_s\d+(?:_l\d{3})?(?:_[ri][12](?:_\d{3})?)?$/;
 
 /** What is left of an alignment file's name after the sample: `.STARAligned.sortedByCoord.out.bam`, `_sorted.bam`. */
 const ALIGNMENT_FILE =
@@ -19,10 +22,11 @@ interface Header {
   measure: string | undefined;
   /** The header as the table has it. */
   name: string;
+  qualifiedTitle?: { form: string; measure: string };
 }
 
-/** A text in lower case, and without the measure at its end when it has one. */
-function formsOf(text: string): { forms: string[]; measure: string | undefined } {
+/** Keep the whole name first so a measure in the actual title stays part of it. */
+function formsOf(text: string): Omit<Header, 'name'> {
   const whole = text.trim().toLowerCase();
   const alignment = ALIGNMENT_FILE.exec(whole);
   if (alignment) {
@@ -31,12 +35,32 @@ function formsOf(text: string): { forms: string[]; measure: string | undefined }
     const name = path.slice(path.lastIndexOf(path.startsWith('x.') ? '.' : '/') + 1);
     if (name) return { forms: [whole, whole.slice(0, -'.bam'.length), name], measure: 'bam' };
   }
-  const found = MEASURE.exec(whole);
-  const base = found && whole.slice(0, found.index);
-  return {
-    forms: base ? [whole, base] : [whole],
-    measure: base ? found.groups?.measure : undefined,
-  };
+  const end = LAST.exec(whole);
+  if (end) {
+    let at = end.index;
+    while (at > 0 && /[\s._-]/.test(whole.charAt(at - 1))) at--;
+    if (at > 0) {
+      const base = whole.slice(0, at);
+      // A separated qualifier may belong to the sample itself, as in DNCB1_raw_count.
+      const qualifier = end.groups?.qualifier;
+      if (qualifier && /[\s._-]/.test(end[0].charAt(1 + qualifier.length))) {
+        const form = whole.slice(0, end.index + 1 + qualifier.length);
+        return {
+          forms: [whole, form, base],
+          qualifiedTitle: { form, measure: whole.slice(form.length + 1).replace(/\)$/, '') },
+          measure: end.groups?.measure,
+        };
+      }
+      return { forms: [whole, base], measure: end.groups?.measure };
+    }
+  }
+  const start = FIRST.exec(whole);
+  if (start) {
+    const base = whole.slice(start[0].length);
+    // Count_1 must not match a description line like "replicate: 1".
+    if (/\p{L}/u.test(base)) return { forms: [whole, base], measure: start.groups?.measure };
+  }
+  return { forms: [whole], measure: undefined };
 }
 
 /** `GSM8125815_Cmatrix_CA01.txt.gz` as `Cmatrix_CA01`. */
@@ -70,13 +94,16 @@ const loosen = (text: string) => text.replace(/[\s._-]+/g, '_').replace(/^_|_$/g
 const join = (text: string) =>
   loosen(text).replace(/(?<=\p{L})_(?=\p{N})|(?<=\p{N})_(?=\p{L})/gu, '');
 
-/** R puts an `X` before a name that starts with a digit. */
-const withoutAddedX = (text: string) => (/^x\d/.test(text) ? [text, text.slice(1)] : [text]);
+/** R can have put an X before a digit in either the table or the sample record. */
+function rSpellings(text: string): string[] {
+  if (/^x\d/.test(text)) return [text, text.slice(1)];
+  return /^\d/.test(text) ? [text, `x${text}`] : [text];
+}
 
 interface Rule {
   /** What {@link SampleMatch.rule} says. */
   name: string;
-  samplesOf(sheet: SampleSheet): (header: Header) => ReadonlySet<Sample>;
+  samplesOf(sheet: SampleSheet): (form: string, header: Header) => ReadonlySet<Sample>;
 }
 
 /** A rule that compares a header with texts of each sample, both passed through `spell`. */
@@ -92,15 +119,19 @@ function sameText(
     name,
     samplesOf({ samples }) {
       const byText = new Map<string, Set<Sample>>();
+      const whole = new Map<string, Set<Sample>>();
       for (const sample of samples) {
-        for (const text of textsOf(sample).flatMap((own) => formsOf(own).forms)) {
-          const key = spell.sample(text);
-          if (key !== '') byText.set(key, (byText.get(key) ?? new Set()).add(sample));
+        for (const own of textsOf(sample)) {
+          for (const [index, text] of formsOf(own).forms.entries()) {
+            const key = spell.sample(text);
+            const indexByText = index === 0 ? whole : byText;
+            if (key !== '') indexByText.set(key, (indexByText.get(key) ?? new Set()).add(sample));
+          }
         }
       }
-      return ({ forms }) => {
-        for (const text of forms.flatMap(spell.header)) {
-          const found = byText.get(text);
+      return (form) => {
+        for (const text of spell.header(form)) {
+          const found = whole.get(text) ?? byText.get(text);
           if (found) return found;
         }
         return new Set();
@@ -113,7 +144,7 @@ const inHeader: Rule = {
   name: 'GSM accession in the column name',
   samplesOf({ samples }) {
     const byGsm = new Map(samples.map((sample) => [sample.gsm, sample]));
-    return ({ name }) => {
+    return (_, { name }) => {
       const gsms = new Set(name.toUpperCase().match(/(?<![A-Z])GSM\d+/g));
       const [only] = gsms;
       const sample = gsms.size === 1 && only !== undefined ? byGsm.get(only) : undefined;
@@ -145,32 +176,28 @@ const asWord: Rule = {
         byWord.set(word, (byWord.get(word) ?? new Set()).add(sample));
       }
     }
-    return ({ forms }) => {
-      for (const form of forms) {
-        if (form.length < MIN_WORD_LENGTH) continue;
-        // The titles with its rarest word are enough to look through.
-        const [rarest] = (form.match(WORD) ?? [])
-          .map((word) => byWord.get(word) ?? new Set<Sample>())
-          .sort((a, b) => a.size - b.size);
-        const found = [...(rarest ?? [])].filter(({ title }) =>
-          hasAsWord(title.toLowerCase(), form),
-        );
-        if (found.length > 0) return new Set(found);
-      }
-      return new Set();
+    return (form) => {
+      if (form.length < MIN_WORD_LENGTH) return new Set();
+      // The titles with its rarest word are enough to look through.
+      const [rarest] = (form.match(WORD) ?? [])
+        .map((word) => byWord.get(word) ?? new Set<Sample>())
+        .sort((a, b) => a.size - b.size);
+      return new Set(
+        [...(rarest ?? [])].filter(({ title }) => hasAsWord(title.toLowerCase(), form)),
+      );
     };
   },
 };
 
 const LOOSE = {
   sample: loosen,
-  header: (text: string) => withoutAddedX(loosen(text)),
+  header: (text: string) => rSpellings(loosen(text)),
 };
 const LOOSELY = ', with spaces, dots, dashes, and underscores read alike';
 
 const JOINED = {
   sample: join,
-  header: (text: string) => withoutAddedX(join(text)),
+  header: (text: string) => rSpellings(join(text)),
 };
 const JOINTLY = ', with or without a space, dot, dash, or underscore between a letter and a digit';
 
@@ -192,22 +219,29 @@ const RULES: readonly Rule[] = [
   asWord,
 ];
 
-/** The rule's sample for each header; `undefined` when it gives a column two samples, or a sample two columns of one measure. */
+type Match = { sample: Sample; measure: string | undefined };
+
+/** Reject a rule that assigns a column twice, or a sample two columns of one measure. */
 function apply(
   rule: Rule,
   headers: readonly Header[],
   sheet: SampleSheet,
-): Map<Header, Sample> | undefined {
+): Map<Header, Match> | undefined {
   const find = rule.samplesOf(sheet);
-  const matched = new Map<Header, Sample>();
+  const matched = new Map<Header, Match>();
   const taken = new Set<string>();
   for (const header of headers) {
-    const [sample, ...others] = find(header);
-    if (!sample) continue;
-    const place = `${sample.gsm} ${header.measure ?? ''}`;
-    if (others.length > 0 || taken.has(place)) return;
-    taken.add(place);
-    matched.set(header, sample);
+    for (const form of header.forms) {
+      const [sample, ...others] = find(form, header);
+      if (!sample) continue;
+      const measure =
+        form === header.qualifiedTitle?.form ? header.qualifiedTitle.measure : header.measure;
+      const place = `${sample.gsm} ${measure?.replace(/[\s._-]/g, '') ?? ''}`;
+      if (others.length > 0 || taken.has(place)) return;
+      taken.add(place);
+      matched.set(header, { sample, measure });
+      break;
+    }
   }
   return matched;
 }
@@ -236,25 +270,45 @@ function skippedAccessions({ samples, studies }: SampleSheet): string[] {
  */
 export function matchColumns(headers: string[], sheet: SampleSheet): SampleMatch {
   const columns = headers.map((name): Header => ({ name, ...formsOf(name) }));
-  let matched = new Map<Header, Sample>();
+  let matched = new Map<Header, Match>();
   let rule: string | undefined;
-  for (const candidate of RULES) {
-    if (matched.size === columns.length) break;
-    const found = apply(candidate, columns, sheet);
-    if (!found || found.size <= matched.size) continue;
-    if (![...matched].every(([header, sample]) => found.get(header) === sample)) continue;
-    matched = found;
-    rule = candidate.name;
+  const compare = (suffix: string) => {
+    for (const candidate of RULES) {
+      if (matched.size === columns.length) break;
+      const found = apply(candidate, columns, sheet);
+      if (!found || found.size <= matched.size) continue;
+      if (![...matched].every(([header, { sample }]) => found.get(header)?.sample === sample))
+        continue;
+      matched = found;
+      rule = candidate.name + suffix;
+    }
+  };
+  compare('');
+  // A sample number may be part of a genuine title. Try dropping it only after the ordinary rules.
+  let expanded = false;
+  for (const column of columns) {
+    if (matched.has(column)) continue;
+    for (const form of [...column.forms]) {
+      const suffix = SAMPLE_NUMBER.exec(form);
+      if (!suffix?.index) continue;
+      const shorter = formsOf(form.slice(0, suffix.index));
+      column.forms.push(...shorter.forms);
+      column.measure ??= shorter.measure;
+      if (shorter.qualifiedTitle) column.qualifiedTitle = shorter.qualifiedTitle;
+      expanded = true;
+    }
   }
+  if (expanded) compare(', ignoring a trailing Illumina sample number');
 
   const unmatchedColumns = columns.filter((header) => !matched.has(header)).map(({ name }) => name);
-  const withColumn = new Set(matched.values());
+  const withColumn = new Set(Array.from(matched.values(), ({ sample }) => sample));
   const skipped = unmatchedColumns.length > 0 ? skippedAccessions(sheet) : [];
   return {
     matched: columns.flatMap((header) => {
-      const sample = matched.get(header);
-      if (!sample) return [];
-      const { name: column, measure } = header;
+      const match = matched.get(header);
+      if (!match) return [];
+      const { sample, measure } = match;
+      const { name: column } = header;
       return [{ column, gsm: sample.gsm, title: sample.title, ...(measure && { measure }) }];
     }),
     ...(rule && { rule }),
