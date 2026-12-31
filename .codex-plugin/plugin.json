@@ -1,6 +1,6 @@
 {
   "name": "ncbi-geo-mcp-server",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Search NCBI GEO (Gene Expression Omnibus) studies and samples, read gene expression by sample or group, and open submitted data tables via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",
